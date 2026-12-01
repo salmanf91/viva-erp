@@ -18,7 +18,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
        FROM (
          SELECT
            (CASE 
-             WHEN LOWER(pi.category) LIKE '%salwar%' THEN 'Mixed Fabric (Salwar)'
+             WHEN LOWER(TRIM(pi.category)) IN ('salwar', 'salwar_suit', 'salwar suit', 'mixed fabric (salwar)') THEN 'Mixed Fabric (Salwar)'
              WHEN LOWER(pi.category) LIKE '%nighty%' THEN 'Mixed Fabric (Nighty)'
              WHEN pi.category = 'shawl_nighty_lace' THEN 'Mixed Fabric (Nighty)'
              WHEN pi.category = '' OR pi.category IS NULL OR LOWER(pi.category) = 'mixed' THEN 'Mixed Fabric'
@@ -31,7 +31,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
          UNION ALL
          SELECT 
            (CASE 
-             WHEN LOWER(sm.category) LIKE '%salwar%' THEN 'Mixed Fabric (Salwar)'
+             WHEN LOWER(TRIM(sm.category)) IN ('salwar', 'salwar_suit', 'salwar suit', 'mixed fabric (salwar)') THEN 'Mixed Fabric (Salwar)'
              WHEN LOWER(sm.category) LIKE '%nighty%' THEN 'Mixed Fabric (Nighty)'
              WHEN sm.category = 'shawl_nighty_lace' THEN 'Mixed Fabric (Nighty)'
              WHEN sm.category = '' OR sm.category IS NULL OR LOWER(sm.category) = 'mixed' THEN 'Mixed Fabric'
@@ -55,7 +55,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
          FROM (
            SELECT 
              (CASE 
-               WHEN LOWER(sm.category) LIKE '%salwar%' THEN 'Mixed Fabric (Salwar)'
+               WHEN LOWER(TRIM(sm.category)) IN ('salwar', 'salwar_suit', 'salwar suit', 'mixed fabric (salwar)') THEN 'Mixed Fabric (Salwar)'
                WHEN LOWER(sm.category) LIKE '%nighty%' THEN 'Mixed Fabric (Nighty)'
                WHEN sm.category = 'shawl_nighty_lace' THEN 'Mixed Fabric (Nighty)'
                WHEN sm.category = '' OR sm.category IS NULL OR LOWER(sm.category) = 'mixed' THEN 'Mixed Fabric'
@@ -70,7 +70,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
            SELECT
              (CASE 
                WHEN pb.raw_material_name IS NOT NULL AND TRIM(pb.raw_material_name) != '' THEN TRIM(pb.raw_material_name)
-               WHEN LOWER(pb.category) LIKE '%salwar%' THEN 'Mixed Fabric (Salwar)'
+               WHEN LOWER(TRIM(pb.category)) IN ('salwar', 'salwar_suit', 'salwar suit', 'mixed fabric (salwar)') THEN 'Mixed Fabric (Salwar)'
                WHEN LOWER(pb.category) LIKE '%nighty%' THEN 'Mixed Fabric (Nighty)'
                WHEN pb.category = 'shawl_nighty_lace' THEN 'Mixed Fabric (Nighty)'
                WHEN pb.category = '' OR pb.category IS NULL OR LOWER(pb.category) = 'mixed' THEN 'Mixed Fabric'
@@ -92,7 +92,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
          FROM (
            SELECT 
              (CASE 
-               WHEN LOWER(sm.category) LIKE '%salwar%' THEN 'Mixed Fabric (Salwar)'
+               WHEN LOWER(TRIM(sm.category)) IN ('salwar', 'salwar_suit', 'salwar suit', 'mixed fabric (salwar)') THEN 'Mixed Fabric (Salwar)'
                WHEN LOWER(sm.category) LIKE '%nighty%' THEN 'Mixed Fabric (Nighty)'
                WHEN sm.category = 'shawl_nighty_lace' THEN 'Mixed Fabric (Nighty)'
                WHEN sm.category = '' OR sm.category IS NULL OR LOWER(sm.category) = 'mixed' THEN 'Mixed Fabric'
@@ -106,7 +106,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
            UNION ALL
            SELECT
              (CASE 
-               WHEN LOWER(pb.category) LIKE '%salwar%' THEN 'Mixed Fabric (Salwar)'
+               WHEN LOWER(TRIM(pb.category)) IN ('salwar', 'salwar_suit', 'salwar suit', 'mixed fabric (salwar)') THEN 'Mixed Fabric (Salwar)'
                WHEN LOWER(pb.category) LIKE '%nighty%' THEN 'Mixed Fabric (Nighty)'
                WHEN pb.category = 'shawl_nighty_lace' THEN 'Mixed Fabric (Nighty)'
                WHEN pb.category = '' OR pb.category IS NULL OR LOWER(pb.category) = 'mixed' THEN 'Mixed Fabric'
@@ -133,7 +133,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
            SELECT
              (CASE 
                WHEN pb.raw_material_name IS NOT NULL AND TRIM(pb.raw_material_name) != '' THEN TRIM(pb.raw_material_name)
-               WHEN LOWER(pb.category) LIKE '%salwar%' THEN 'Mixed Fabric (Salwar)'
+               WHEN LOWER(TRIM(pb.category)) IN ('salwar', 'salwar_suit', 'salwar suit', 'mixed fabric (salwar)') THEN 'Mixed Fabric (Salwar)'
                WHEN LOWER(pb.category) LIKE '%nighty%' THEN 'Mixed Fabric (Nighty)'
                WHEN pb.category = 'shawl_nighty_lace' THEN 'Mixed Fabric (Nighty)'
                WHEN pb.category = '' OR pb.category IS NULL OR LOWER(pb.category) = 'mixed' THEN 'Mixed Fabric'
@@ -155,7 +155,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
          FROM (
            SELECT
              (CASE 
-               WHEN LOWER(pb.category) LIKE '%salwar%' THEN 'Mixed Fabric (Salwar)'
+               WHEN LOWER(TRIM(pb.category)) IN ('salwar', 'salwar_suit', 'salwar suit', 'mixed fabric (salwar)') THEN 'Mixed Fabric (Salwar)'
                WHEN LOWER(pb.category) LIKE '%nighty%' THEN 'Mixed Fabric (Nighty)'
                WHEN pb.category = 'shawl_nighty_lace' THEN 'Mixed Fabric (Nighty)'
                WHEN pb.category = '' OR pb.category IS NULL OR LOWER(pb.category) = 'mixed' THEN 'Mixed Fabric'
@@ -387,7 +387,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
       const sizeKey = (r.size || 'free size').toLowerCase().trim();
       const codeKey = (r.item_code || '').toLowerCase().trim();
       const nameKey = (r.product_name || '').toLowerCase().trim();
-      const primaryKey = `${codeKey || catKey || nameKey}__${sizeKey}`;
+      const primaryKey = `${codeKey || nameKey || catKey}__${catKey}__${sizeKey}`;
 
       const cfg = configByCat.get(catKey);
       const configuredRate = sizeRateMap.get(`${catKey}__${sizeKey}`);
@@ -440,8 +440,8 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
       } else if (byCatAndSize.has(`${catKey}__${sizeKey}`)) {
         const candidates = byCatAndSize.get(`${catKey}__${sizeKey}`)!;
         exactItem = candidates.find(c => c.on_hand_qty > 0) || candidates[0];
-      } else if (breakdownMap.has(`${codeKey || catKey || nameKey}__${sizeKey}`)) {
-        exactItem = breakdownMap.get(`${codeKey || catKey || nameKey}__${sizeKey}`);
+      } else if (breakdownMap.has(`${codeKey || nameKey || catKey}__${catKey}__${sizeKey}`)) {
+        exactItem = breakdownMap.get(`${codeKey || nameKey || catKey}__${catKey}__${sizeKey}`);
       }
 
       if (exactItem) {
@@ -501,7 +501,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
         const cfg = configByCat.get(catKey);
         const configuredRate = sizeRateMap.get(`${catKey}__${sizeKey}`);
         const sellingPrice = Number(s.selling_rate || configuredRate || cfg?.selling_rate || 0);
-        const primaryKey = `${codeKey || catKey || nameKey}__${sizeKey}`;
+        const primaryKey = `${codeKey || nameKey || catKey}__${catKey}__${sizeKey}`;
         breakdownMap.set(primaryKey, {
           item_code: s.item_code || cfg?.item_code || null,
           product_name: s.product_name || cfg?.name || s.category,
@@ -602,7 +602,7 @@ export async function getStockByVendor(req: AuthRequest, res: Response): Promise
        FROM (
          SELECT
            (CASE 
-             WHEN LOWER(pi.category) LIKE '%salwar%' THEN 'Mixed Fabric (Salwar)'
+             WHEN LOWER(TRIM(pi.category)) IN ('salwar', 'salwar_suit', 'salwar suit', 'mixed fabric (salwar)') THEN 'Mixed Fabric (Salwar)'
              WHEN LOWER(pi.category) LIKE '%nighty%' THEN 'Mixed Fabric (Nighty)'
              WHEN pi.category = 'shawl_nighty_lace' THEN 'Mixed Fabric (Nighty)'
              WHEN pi.category = '' OR pi.category IS NULL OR LOWER(pi.category) = 'mixed' THEN 'Mixed Fabric'
@@ -617,7 +617,7 @@ export async function getStockByVendor(req: AuthRequest, res: Response): Promise
          UNION ALL
          SELECT 
            (CASE 
-             WHEN LOWER(sm.category) LIKE '%salwar%' THEN 'Mixed Fabric (Salwar)'
+             WHEN LOWER(TRIM(sm.category)) IN ('salwar', 'salwar_suit', 'salwar suit', 'mixed fabric (salwar)') THEN 'Mixed Fabric (Salwar)'
              WHEN LOWER(sm.category) LIKE '%nighty%' THEN 'Mixed Fabric (Nighty)'
              WHEN sm.category = 'shawl_nighty_lace' THEN 'Mixed Fabric (Nighty)'
              WHEN sm.category = '' OR sm.category IS NULL OR LOWER(sm.category) = 'mixed' THEN 'Mixed Fabric'
