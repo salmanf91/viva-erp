@@ -623,8 +623,14 @@ export default function ProductionPage() {
   });
   const [isFinishing, setIsFinishing] = useState(false);
 
+  const pickDefaultProductCat = (cfgs = []) => {
+    const salwarCfg = cfgs.find(c => (c.category || '').toLowerCase().includes('salwar') || (c.name || '').toLowerCase().includes('salwar'));
+    const activeCfg = cfgs.find(c => !(c.category || '').toLowerCase().includes('nighty'));
+    return salwarCfg?.category || activeCfg?.category || cfgs[0]?.category || 'salwar_suit';
+  };
+
   const defaultItemRow = (category, cfgs = []) => {
-    const cat = category || cfgs[0]?.category || 'shawl_nighty_lace';
+    const cat = category || pickDefaultProductCat(cfgs);
     const cfg = cfgs.find(c => (c.category || '').toLowerCase() === (cat || '').toLowerCase()) || {};
     return {
       category: cat,
@@ -644,10 +650,10 @@ export default function ProductionPage() {
 
   const emptyForm = (cfgs = [], rawMats = stockRawMaterials) => ({
     batch_date: new Date().toISOString().slice(0, 10),
-    raw_material_name: rawMats[0]?.name || 'Mixed Fabric (Nighty)',
+    raw_material_name: rawMats[0]?.name || 'Mixed Fabric (Salwar)',
     raw_quantity_used: '',
     notes: '',
-    items: [defaultItemRow(cfgs[0]?.category, cfgs)],
+    items: [defaultItemRow(pickDefaultProductCat(cfgs), cfgs)],
   });
 
   const [form, setForm] = useState(emptyForm());
@@ -732,6 +738,10 @@ export default function ProductionPage() {
     api.get('/items?all=1').then(r => {
       const itemsList = r.data || [];
       setConfigs(itemsList);
+      setForm(prev => (prev.items.length === 1 && !prev.items[0].quantity)
+        ? { ...prev, items: [defaultItemRow(pickDefaultProductCat(itemsList), itemsList)] }
+        : prev
+      );
       const rates = {};
       const sells = {};
       itemsList.forEach(c => {
@@ -742,10 +752,15 @@ export default function ProductionPage() {
       setSellingRates(sells);
     }).catch(() => {
       api.get('/production/configs').then(r => {
-        setConfigs(r.data || []);
+        const itemsList = r.data || [];
+        setConfigs(itemsList);
+        setForm(prev => (prev.items.length === 1 && !prev.items[0].quantity)
+          ? { ...prev, items: [defaultItemRow(pickDefaultProductCat(itemsList), itemsList)] }
+          : prev
+        );
         const rates = {};
         const sells = {};
-        (r.data || []).forEach(c => {
+        itemsList.forEach(c => {
           rates[c.category] = Number(c.fabric_cost || 0);
           sells[c.category] = Number(c.selling_rate || 0);
         });
@@ -763,8 +778,17 @@ export default function ProductionPage() {
         const norm = normalize(cat);
         const rm = (data.rawMaterials || []).find(r => normalize(r.name) === norm);
         if (rm) return rm.name;
-        if (norm.includes('salwar')) return 'Mixed Fabric (Salwar)';
-        if (norm.includes('nighty') || norm === 'shawlnighty' || norm === 'ordinarynighty') return 'Mixed Fabric (Nighty)';
+        const finRm = (data.finished || []).find(f => normalize(f.category) === norm);
+        if (finRm) return finRm.category;
+        if (norm.includes('salwar')) {
+          const activeSalwar = (data.rawMaterials || []).find(r => normalize(r.name).includes('salwar'))
+            || (data.finished || []).find(f => (f.category || '').toLowerCase().includes('salwar'));
+          return activeSalwar ? (activeSalwar.name || activeSalwar.category) : 'Mixed Fabric (Salwar)';
+        }
+        if (norm.includes('nighty') || norm === 'shawlnighty' || norm === 'ordinarynighty') {
+          const activeNighty = (data.rawMaterials || []).find(r => normalize(r.name).includes('nighty'));
+          return activeNighty ? activeNighty.name : 'Mixed Fabric (Nighty)';
+        }
         if (norm === 'mixed' || norm === 'mixedfabric') return 'Mixed Fabric';
         return cat;
       };
@@ -821,8 +845,11 @@ export default function ProductionPage() {
         };
       });
 
-      setStockRawMaterials(rawList);
-      setForm(prev => prev.raw_material_name ? prev : { ...prev, raw_material_name: rawList[0]?.name || '' });
+      const preferredRaw = rawList.filter(r => !normalize(r.name).includes('nighty') && normalize(r.name) !== 'mixedfabric' && normalize(r.name) !== 'mixed');
+      const orderedRaw = [...preferredRaw, ...rawList.filter(r => !preferredRaw.includes(r))];
+      setStockRawMaterials(orderedRaw);
+      const defaultRaw = orderedRaw.find(r => r.available > 0) || orderedRaw[0];
+      setForm(prev => prev.raw_material_name && prev.raw_material_name !== 'Mixed Fabric (Nighty)' ? prev : { ...prev, raw_material_name: defaultRaw?.name || '' });
     }).catch(() => {}),
   ]).finally(() => setLoading(false));
 
@@ -857,7 +884,7 @@ export default function ProductionPage() {
   const handleAddItemRow = () => {
     setForm(prev => ({
       ...prev,
-      items: [...prev.items, defaultItemRow(configs[0]?.category, configs)]
+      items: [...prev.items, defaultItemRow(pickDefaultProductCat(configs), configs)]
     }));
   };
 

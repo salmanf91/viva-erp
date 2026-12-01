@@ -18,7 +18,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
        FROM (
          SELECT
            (CASE 
-             WHEN LOWER(pi.category) LIKE '%salwar%' THEN 'Mixed Fabric (Salwar)'
+             WHEN LOWER(TRIM(pi.category)) IN ('salwar', 'salwar_suit', 'salwar suit', 'mixed fabric (salwar)') THEN 'Mixed Fabric (Salwar)'
              WHEN LOWER(pi.category) LIKE '%nighty%' THEN 'Mixed Fabric (Nighty)'
              WHEN pi.category = 'shawl_nighty_lace' THEN 'Mixed Fabric (Nighty)'
              WHEN pi.category = '' OR pi.category IS NULL OR LOWER(pi.category) = 'mixed' THEN 'Mixed Fabric'
@@ -31,7 +31,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
          UNION ALL
          SELECT 
            (CASE 
-             WHEN LOWER(sm.category) LIKE '%salwar%' THEN 'Mixed Fabric (Salwar)'
+             WHEN LOWER(TRIM(sm.category)) IN ('salwar', 'salwar_suit', 'salwar suit', 'mixed fabric (salwar)') THEN 'Mixed Fabric (Salwar)'
              WHEN LOWER(sm.category) LIKE '%nighty%' THEN 'Mixed Fabric (Nighty)'
              WHEN sm.category = 'shawl_nighty_lace' THEN 'Mixed Fabric (Nighty)'
              WHEN sm.category = '' OR sm.category IS NULL OR LOWER(sm.category) = 'mixed' THEN 'Mixed Fabric'
@@ -55,7 +55,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
          FROM (
            SELECT 
              (CASE 
-               WHEN LOWER(sm.category) LIKE '%salwar%' THEN 'Mixed Fabric (Salwar)'
+               WHEN LOWER(TRIM(sm.category)) IN ('salwar', 'salwar_suit', 'salwar suit', 'mixed fabric (salwar)') THEN 'Mixed Fabric (Salwar)'
                WHEN LOWER(sm.category) LIKE '%nighty%' THEN 'Mixed Fabric (Nighty)'
                WHEN sm.category = 'shawl_nighty_lace' THEN 'Mixed Fabric (Nighty)'
                WHEN sm.category = '' OR sm.category IS NULL OR LOWER(sm.category) = 'mixed' THEN 'Mixed Fabric'
@@ -70,7 +70,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
            SELECT
              (CASE 
                WHEN pb.raw_material_name IS NOT NULL AND TRIM(pb.raw_material_name) != '' THEN TRIM(pb.raw_material_name)
-               WHEN LOWER(pb.category) LIKE '%salwar%' THEN 'Mixed Fabric (Salwar)'
+               WHEN LOWER(TRIM(pb.category)) IN ('salwar', 'salwar_suit', 'salwar suit', 'mixed fabric (salwar)') THEN 'Mixed Fabric (Salwar)'
                WHEN LOWER(pb.category) LIKE '%nighty%' THEN 'Mixed Fabric (Nighty)'
                WHEN pb.category = 'shawl_nighty_lace' THEN 'Mixed Fabric (Nighty)'
                WHEN pb.category = '' OR pb.category IS NULL OR LOWER(pb.category) = 'mixed' THEN 'Mixed Fabric'
@@ -92,7 +92,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
          FROM (
            SELECT 
              (CASE 
-               WHEN LOWER(sm.category) LIKE '%salwar%' THEN 'Mixed Fabric (Salwar)'
+               WHEN LOWER(TRIM(sm.category)) IN ('salwar', 'salwar_suit', 'salwar suit', 'mixed fabric (salwar)') THEN 'Mixed Fabric (Salwar)'
                WHEN LOWER(sm.category) LIKE '%nighty%' THEN 'Mixed Fabric (Nighty)'
                WHEN sm.category = 'shawl_nighty_lace' THEN 'Mixed Fabric (Nighty)'
                WHEN sm.category = '' OR sm.category IS NULL OR LOWER(sm.category) = 'mixed' THEN 'Mixed Fabric'
@@ -106,7 +106,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
            UNION ALL
            SELECT
              (CASE 
-               WHEN LOWER(pb.category) LIKE '%salwar%' THEN 'Mixed Fabric (Salwar)'
+               WHEN LOWER(TRIM(pb.category)) IN ('salwar', 'salwar_suit', 'salwar suit', 'mixed fabric (salwar)') THEN 'Mixed Fabric (Salwar)'
                WHEN LOWER(pb.category) LIKE '%nighty%' THEN 'Mixed Fabric (Nighty)'
                WHEN pb.category = 'shawl_nighty_lace' THEN 'Mixed Fabric (Nighty)'
                WHEN pb.category = '' OR pb.category IS NULL OR LOWER(pb.category) = 'mixed' THEN 'Mixed Fabric'
@@ -123,28 +123,53 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
     }
 
     // 3. Finished goods produced per raw material category
-    const finished = await safe(query<any[]>(
-      `SELECT
-         t.category,
-         SUM(t.qty) AS qty
-       FROM (
-         SELECT
-           (CASE 
-             WHEN pb.raw_material_name IS NOT NULL AND TRIM(pb.raw_material_name) != '' THEN TRIM(pb.raw_material_name)
-             WHEN LOWER(pb.category) LIKE '%salwar%' THEN 'Mixed Fabric (Salwar)'
-             WHEN LOWER(pb.category) LIKE '%nighty%' THEN 'Mixed Fabric (Nighty)'
-             WHEN pb.category = 'shawl_nighty_lace' THEN 'Mixed Fabric (Nighty)'
-             WHEN pb.category = '' OR pb.category IS NULL OR LOWER(pb.category) = 'mixed' THEN 'Mixed Fabric'
-             ELSE TRIM(pb.category)
-           END) COLLATE utf8mb4_unicode_ci AS category,
-           COALESCE(pb.quantity, 0) AS qty
-         FROM production_batches pb
-         WHERE (pb.tenant_id = ? OR pb.tenant_id IS NULL)
-           AND (LOWER(COALESCE(pb.status, '')) IN ('finished', 'completed', 'delivered'))
-       ) t
-       GROUP BY t.category`,
-      [tenantId]
-    ));
+    let finished: any[] = [];
+    try {
+      finished = await query<any[]>(
+        `SELECT
+           t.category,
+           SUM(t.qty) AS qty
+         FROM (
+           SELECT
+             (CASE 
+               WHEN pb.raw_material_name IS NOT NULL AND TRIM(pb.raw_material_name) != '' THEN TRIM(pb.raw_material_name)
+               WHEN LOWER(TRIM(pb.category)) IN ('salwar', 'salwar_suit', 'salwar suit', 'mixed fabric (salwar)') THEN 'Mixed Fabric (Salwar)'
+               WHEN LOWER(pb.category) LIKE '%nighty%' THEN 'Mixed Fabric (Nighty)'
+               WHEN pb.category = 'shawl_nighty_lace' THEN 'Mixed Fabric (Nighty)'
+               WHEN pb.category = '' OR pb.category IS NULL OR LOWER(pb.category) = 'mixed' THEN 'Mixed Fabric'
+               ELSE TRIM(pb.category)
+             END) COLLATE utf8mb4_unicode_ci AS category,
+             COALESCE(pb.quantity, 0) AS qty
+           FROM production_batches pb
+           WHERE (pb.tenant_id = ? OR pb.tenant_id IS NULL)
+             AND (LOWER(COALESCE(pb.status, '')) IN ('finished', 'completed', 'delivered'))
+         ) t
+         GROUP BY t.category`,
+        [tenantId]
+      );
+    } catch {
+      finished = await safe(query<any[]>(
+        `SELECT
+           t.category,
+           SUM(t.qty) AS qty
+         FROM (
+           SELECT
+             (CASE 
+               WHEN LOWER(TRIM(pb.category)) IN ('salwar', 'salwar_suit', 'salwar suit', 'mixed fabric (salwar)') THEN 'Mixed Fabric (Salwar)'
+               WHEN LOWER(pb.category) LIKE '%nighty%' THEN 'Mixed Fabric (Nighty)'
+               WHEN pb.category = 'shawl_nighty_lace' THEN 'Mixed Fabric (Nighty)'
+               WHEN pb.category = '' OR pb.category IS NULL OR LOWER(pb.category) = 'mixed' THEN 'Mixed Fabric'
+               ELSE TRIM(pb.category)
+             END) COLLATE utf8mb4_unicode_ci AS category,
+             COALESCE(pb.quantity, 0) AS qty
+           FROM production_batches pb
+           WHERE (pb.tenant_id = ? OR pb.tenant_id IS NULL)
+             AND (LOWER(COALESCE(pb.status, '')) IN ('finished', 'completed', 'delivered'))
+         ) t
+         GROUP BY t.category`,
+        [tenantId]
+      ), []);
+    }
 
     // 4. Shawl nighty sub-breakdown: lace vs plain in active production
     const shawlBreakdown = await safe(query<any[]>(
@@ -159,76 +184,195 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
       [tenantId]
     ));
 
-    // 5. Finished goods breakdown by product, code, size, and price
-    const [configs, sizeRates, producedBreakdown, soldBreakdown] = await Promise.all([
-      safe(query<any[]>(`SELECT id, category, name, item_code, selling_rate, uom FROM product_config WHERE tenant_id = ?`, [tenantId]), []),
-      safe(query<any[]>(`SELECT category, size_label, selling_rate FROM product_size_rates WHERE tenant_id = ?`, [tenantId]), []),
+    // 5. Fetch core tables cleanly (schema-resilient: uses SELECT * to avoid failing on optional migration columns or collation mismatches)
+    const [configs, sizeRatesA, sizeRatesB, allBatches, allBatchItems, allSalesOrderItems, rawMaterialsList] = await Promise.all([
+      safe(query<any[]>(`SELECT * FROM product_config WHERE tenant_id = ?`, [tenantId]), []),
+      safe(query<any[]>(`SELECT * FROM product_size_rates WHERE tenant_id = ?`, [tenantId]), []),
+      safe(query<any[]>(`SELECT * FROM product_size_selling_rates WHERE tenant_id = ?`, [tenantId]), []),
+      safe(query<any[]>(`SELECT * FROM production_batches WHERE (tenant_id = ? OR tenant_id IS NULL) ORDER BY id DESC`, [tenantId]), []),
       safe(query<any[]>(
-        `SELECT
-           COALESCE(NULLIF(TRIM(pbi.item_code), ''), NULLIF(TRIM(pc.item_code), '')) AS item_code,
-           COALESCE(NULLIF(TRIM(pbi.product_name), ''), NULLIF(TRIM(pc.name), ''), pbi.category, pb.category) AS product_name,
-           (CASE
-             WHEN LOWER(COALESCE(pbi.category, pb.category, '')) LIKE '%salwar%' OR LOWER(COALESCE(pbi.product_name, pc.name, '')) LIKE '%salwar%' THEN 'salwar_suit'
-             WHEN LOWER(COALESCE(pbi.category, pb.category, '')) LIKE '%nighty%' OR LOWER(COALESCE(pbi.product_name, pc.name, '')) LIKE '%nighty%' THEN 'ordinary_nighty'
-             ELSE COALESCE(NULLIF(pbi.category, ''), pb.category)
-           END) AS category,
-           COALESCE(NULLIF(TRIM(pbi.size), ''), NULLIF(TRIM(pbi.size_label), ''), 'Free Size') AS size,
-           MAX(COALESCE(pbi.selling_rate, pc.selling_rate, 0)) AS selling_rate,
-           SUM(COALESCE(NULLIF(pbi.quantity, 0), pb.quantity, 0)) AS produced_qty
-         FROM production_batches pb
-         LEFT JOIN production_batch_items pbi ON pbi.batch_id = pb.id
-         LEFT JOIN product_config pc ON (pbi.product_id = pc.id OR (pc.tenant_id = ? AND LOWER(TRIM(pc.category)) = LOWER(TRIM(COALESCE(pbi.category, pb.category)))))
-         WHERE (pb.tenant_id = ? OR pb.tenant_id IS NULL)
-           AND (LOWER(COALESCE(pb.status, '')) IN ('finished', 'completed', 'delivered'))
-         GROUP BY 
-           COALESCE(NULLIF(TRIM(pbi.item_code), ''), NULLIF(TRIM(pc.item_code), '')),
-           COALESCE(NULLIF(TRIM(pbi.product_name), ''), NULLIF(TRIM(pc.name), ''), pbi.category, pb.category),
-           (CASE
-             WHEN LOWER(COALESCE(pbi.category, pb.category, '')) LIKE '%salwar%' OR LOWER(COALESCE(pbi.product_name, pc.name, '')) LIKE '%salwar%' THEN 'salwar_suit'
-             WHEN LOWER(COALESCE(pbi.category, pb.category, '')) LIKE '%nighty%' OR LOWER(COALESCE(pbi.product_name, pc.name, '')) LIKE '%nighty%' THEN 'ordinary_nighty'
-             ELSE COALESCE(NULLIF(pbi.category, ''), pb.category)
-           END),
-           COALESCE(NULLIF(TRIM(pbi.size), ''), NULLIF(TRIM(pbi.size_label), ''), 'Free Size')`,
-        [tenantId, tenantId]
+        `SELECT pbi.*
+         FROM production_batch_items pbi
+         JOIN production_batches pb ON pb.id = pbi.batch_id
+         WHERE (pb.tenant_id = ? OR pb.tenant_id IS NULL)`,
+        [tenantId]
       ), []),
       safe(query<any[]>(
         `SELECT
-           COALESCE(NULLIF(TRIM(i.item_code), ''), NULLIF(TRIM(pc.item_code), '')) AS item_code,
-           COALESCE(NULLIF(TRIM(i.item_name), ''), NULLIF(TRIM(pc.name), ''), i.category) AS product_name,
-           (CASE
-             WHEN LOWER(COALESCE(i.category, '')) LIKE '%salwar%' OR LOWER(COALESCE(i.item_name, '')) LIKE '%salwar%' THEN 'salwar_suit'
-             WHEN LOWER(COALESCE(i.category, '')) LIKE '%nighty%' OR LOWER(COALESCE(i.item_name, '')) LIKE '%nighty%' THEN 'ordinary_nighty'
-             ELSE i.category
-           END) AS category,
-           COALESCE(NULLIF(TRIM(i.size), ''), 'Free Size') AS size,
-           MAX(COALESCE(i.rate_per_pc, pc.selling_rate, 0)) AS selling_rate,
-           SUM(i.quantity) AS sold_qty
+           i.*,
+           o.id AS order_id,
+           o.invoice_number,
+           o.order_date,
+           o.status,
+           COALESCE(c.name, 'Direct Client') AS client_name
          FROM sales_order_items i
          JOIN sales_orders o ON o.id = i.order_id
-         LEFT JOIN product_config pc ON (i.product_id = pc.id OR (pc.tenant_id = ? AND LOWER(TRIM(pc.category)) = LOWER(TRIM(i.category))))
+         LEFT JOIN clients c ON c.id = o.client_id
          WHERE (o.tenant_id = ? OR o.tenant_id IS NULL)
-         GROUP BY 
-           COALESCE(NULLIF(TRIM(i.item_code), ''), NULLIF(TRIM(pc.item_code), '')),
-           COALESCE(NULLIF(TRIM(i.item_name), ''), NULLIF(TRIM(pc.name), ''), i.category),
-           (CASE
-             WHEN LOWER(COALESCE(i.category, '')) LIKE '%salwar%' OR LOWER(COALESCE(i.item_name, '')) LIKE '%salwar%' THEN 'salwar_suit'
-             WHEN LOWER(COALESCE(i.category, '')) LIKE '%nighty%' OR LOWER(COALESCE(i.item_name, '')) LIKE '%nighty%' THEN 'ordinary_nighty'
-             ELSE i.category
-           END),
-           COALESCE(NULLIF(TRIM(i.size), ''), 'Free Size')`,
-        [tenantId, tenantId]
+         ORDER BY o.order_date DESC, o.id DESC`,
+        [tenantId]
+      ), []),
+      safe(query<any[]>(
+        `SELECT * FROM raw_materials WHERE (tenant_id = ? OR tenant_id IS NULL) AND is_active=1 ORDER BY id ASC`,
+        [tenantId]
       ), [])
     ]);
 
-    const configByCat = new Map<string, any>();
+    const cleanStr = (v: any): string => (v === null || v === undefined ? '' : String(v).trim());
+    const normCat = (cat: string, name: string): string => {
+      const c = cat.toLowerCase();
+      const n = name.toLowerCase();
+      if (c.includes('salwar') || n.includes('salwar')) return 'salwar_suit';
+      if (c.includes('nighty') || n.includes('nighty')) return 'ordinary_nighty';
+      return cat;
+    };
+
+    const configById   = new Map<number, any>();
+    const configByCat  = new Map<string, any>();
+    const configByCode = new Map<string, any>();
+    const configByName = new Map<string, any>();
     for (const c of configs) {
-      if (c.category) configByCat.set(c.category.toLowerCase().trim(), c);
+      if (c.id) configById.set(Number(c.id), c);
+      if (c.category) configByCat.set(cleanStr(c.category).toLowerCase(), c);
+      if (c.item_code) configByCode.set(cleanStr(c.item_code).toLowerCase(), c);
+      if (c.name) configByName.set(cleanStr(c.name).toLowerCase(), c);
     }
 
     const sizeRateMap = new Map<string, number>();
-    for (const sr of sizeRates) {
-      sizeRateMap.set(`${(sr.category || '').toLowerCase().trim()}__${(sr.size_label || '').toLowerCase().trim()}`, Number(sr.selling_rate || 0));
+    for (const sr of sizeRatesA) {
+      sizeRateMap.set(`${cleanStr(sr.category).toLowerCase()}__${cleanStr(sr.size_label).toLowerCase()}`, Number(sr.selling_rate || 0));
     }
+    for (const sr of sizeRatesB) {
+      const cfg = sr.product_config_id ? configById.get(Number(sr.product_config_id)) : null;
+      if (cfg?.category) {
+        const k = `${cleanStr(cfg.category).toLowerCase()}__${cleanStr(sr.size_label).toLowerCase()}`;
+        if (!sizeRateMap.has(k)) sizeRateMap.set(k, Number(sr.selling_rate || 0));
+      }
+    }
+
+    const batchItemsByBatchId = new Map<number, any[]>();
+    for (const pbi of allBatchItems) {
+      const bId = Number(pbi.batch_id);
+      if (!batchItemsByBatchId.has(bId)) batchItemsByBatchId.set(bId, []);
+      batchItemsByBatchId.get(bId)!.push(pbi);
+    }
+
+    // Build producedBreakdown and raw material mappings from batches + batch items
+    const producedGroupMap = new Map<string, any>();
+    const rawMatByCode    = new Map<string, string>();
+    const rawMatByName    = new Map<string, string>();
+    const rawMatByCat     = new Map<string, string>();
+    const finishedRmByCat = new Map<string, string>();
+
+    const sortedBatches = [...allBatches].sort((a, b) => {
+      const aFin = ['finished', 'completed', 'delivered'].includes(cleanStr(a.status).toLowerCase()) ? 1 : 2;
+      const bFin = ['finished', 'completed', 'delivered'].includes(cleanStr(b.status).toLowerCase()) ? 1 : 2;
+      if (aFin !== bFin) return aFin - bFin;
+      return Number(b.id) - Number(a.id);
+    });
+
+    for (const pb of sortedBatches) {
+      const isFin = ['finished', 'completed', 'delivered'].includes(cleanStr(pb.status).toLowerCase());
+      const rmName = cleanStr(pb.raw_material_name);
+      const bItems = batchItemsByBatchId.get(Number(pb.id)) || [];
+      const lineItems = bItems.length > 0 ? bItems : [{
+        product_id: null,
+        item_code: null,
+        product_name: null,
+        category: pb.category,
+        size: 'Free Size',
+        quantity: Number(pb.quantity || 0),
+        selling_rate: null
+      }];
+
+      for (const pbi of lineItems) {
+        const rawCat = cleanStr(pbi.category) || cleanStr(pb.category);
+        const cfg = (pbi.product_id ? configById.get(Number(pbi.product_id)) : null)
+          || (cleanStr(pbi.item_code) ? configByCode.get(cleanStr(pbi.item_code).toLowerCase()) : null)
+          || configByCat.get(rawCat.toLowerCase());
+
+        const itemCode = cleanStr(pbi.item_code) || cleanStr(cfg?.item_code) || null;
+        const prodName = cleanStr(pbi.product_name) || cleanStr(cfg?.name) || rawCat;
+        const normCategory = normCat(rawCat, prodName);
+        const sizeVal = cleanStr(pbi.size) || cleanStr(pbi.size_label) || 'Free Size';
+        const lineQty = Number(pbi.quantity || 0) > 0
+          ? Number(pbi.quantity)
+          : (lineItems.length === 1 ? Number(pb.quantity || 0) : 0);
+        const lineRate = Number(pbi.selling_rate || cfg?.selling_rate || 0);
+
+        if (rmName) {
+          const codeLc = (itemCode || '').toLowerCase();
+          const nameLc = prodName.toLowerCase();
+          const rawCatLc = rawCat.toLowerCase();
+          const normCatLc = normCategory.toLowerCase();
+
+          if (codeLc && !rawMatByCode.has(codeLc)) rawMatByCode.set(codeLc, rmName);
+          if (nameLc && !rawMatByName.has(nameLc)) rawMatByName.set(nameLc, rmName);
+          if (rawCatLc && !rawMatByCat.has(rawCatLc)) rawMatByCat.set(rawCatLc, rmName);
+          if (normCatLc && !rawMatByCat.has(normCatLc)) rawMatByCat.set(normCatLc, rmName);
+
+          if (isFin) {
+            if (codeLc && !finishedRmByCat.has(codeLc)) finishedRmByCat.set(codeLc, rmName);
+            if (nameLc && !finishedRmByCat.has(nameLc)) finishedRmByCat.set(nameLc, rmName);
+            if (rawCatLc && !finishedRmByCat.has(rawCatLc)) finishedRmByCat.set(rawCatLc, rmName);
+            if (normCatLc && !finishedRmByCat.has(normCatLc)) finishedRmByCat.set(normCatLc, rmName);
+          }
+        }
+
+        if (isFin && lineQty > 0) {
+          const gKey = `${(itemCode || '').toLowerCase()}__${prodName.toLowerCase()}__${normCategory.toLowerCase()}__${sizeVal.toLowerCase()}`;
+          if (!producedGroupMap.has(gKey)) {
+            producedGroupMap.set(gKey, {
+              item_code: itemCode,
+              product_name: prodName,
+              category: normCategory,
+              size: sizeVal,
+              selling_rate: lineRate,
+              produced_qty: 0
+            });
+          }
+          const grp = producedGroupMap.get(gKey)!;
+          grp.produced_qty += lineQty;
+          if (lineRate > grp.selling_rate) grp.selling_rate = lineRate;
+        }
+      }
+    }
+    const producedBreakdown = Array.from(producedGroupMap.values());
+
+    // Build soldBreakdown in JS from allSalesOrderItems
+    const soldGroupMap = new Map<string, any>();
+    for (const i of allSalesOrderItems) {
+      const rawCat = cleanStr(i.category);
+      const rawName = cleanStr(i.item_name);
+      const rawCode = cleanStr(i.item_code);
+      const cfg = (i.product_id ? configById.get(Number(i.product_id)) : null)
+        || (rawCode ? configByCode.get(rawCode.toLowerCase()) : null)
+        || (rawName ? configByName.get(rawName.toLowerCase()) : null)
+        || configByCat.get(rawCat.toLowerCase());
+
+      const itemCode = rawCode || cleanStr(cfg?.item_code) || null;
+      const prodName = rawName || cleanStr(cfg?.name) || rawCat;
+      const normCategory = normCat(rawCat, prodName);
+      const sizeVal = cleanStr(i.size) || 'Free Size';
+      const lineQty = Number(i.quantity || 0);
+      const lineRate = Number(i.rate_per_pc || cfg?.selling_rate || 0);
+
+      const gKey = `${(itemCode || '').toLowerCase()}__${prodName.toLowerCase()}__${normCategory.toLowerCase()}__${sizeVal.toLowerCase()}`;
+      if (!soldGroupMap.has(gKey)) {
+        soldGroupMap.set(gKey, {
+          item_code: itemCode,
+          product_name: prodName,
+          category: normCategory,
+          size: sizeVal,
+          selling_rate: lineRate,
+          sold_qty: 0
+        });
+      }
+      const grp = soldGroupMap.get(gKey)!;
+      grp.sold_qty += lineQty;
+      if (lineRate > grp.selling_rate) grp.selling_rate = lineRate;
+    }
+    const soldBreakdown = Array.from(soldGroupMap.values());
 
     const breakdownMap = new Map<string, any>();
     const byCodeAndSize = new Map<string, any>();
@@ -243,7 +387,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
       const sizeKey = (r.size || 'free size').toLowerCase().trim();
       const codeKey = (r.item_code || '').toLowerCase().trim();
       const nameKey = (r.product_name || '').toLowerCase().trim();
-      const primaryKey = `${codeKey || catKey || nameKey}__${sizeKey}`;
+      const primaryKey = `${codeKey || nameKey || catKey}__${catKey}__${sizeKey}`;
 
       const cfg = configByCat.get(catKey);
       const configuredRate = sizeRateMap.get(`${catKey}__${sizeKey}`);
@@ -296,8 +440,8 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
       } else if (byCatAndSize.has(`${catKey}__${sizeKey}`)) {
         const candidates = byCatAndSize.get(`${catKey}__${sizeKey}`)!;
         exactItem = candidates.find(c => c.on_hand_qty > 0) || candidates[0];
-      } else if (breakdownMap.has(`${codeKey || catKey || nameKey}__${sizeKey}`)) {
-        exactItem = breakdownMap.get(`${codeKey || catKey || nameKey}__${sizeKey}`);
+      } else if (breakdownMap.has(`${codeKey || nameKey || catKey}__${catKey}__${sizeKey}`)) {
+        exactItem = breakdownMap.get(`${codeKey || nameKey || catKey}__${catKey}__${sizeKey}`);
       }
 
       if (exactItem) {
@@ -357,7 +501,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
         const cfg = configByCat.get(catKey);
         const configuredRate = sizeRateMap.get(`${catKey}__${sizeKey}`);
         const sellingPrice = Number(s.selling_rate || configuredRate || cfg?.selling_rate || 0);
-        const primaryKey = `${codeKey || catKey || nameKey}__${sizeKey}`;
+        const primaryKey = `${codeKey || nameKey || catKey}__${catKey}__${sizeKey}`;
         breakdownMap.set(primaryKey, {
           item_code: s.item_code || cfg?.item_code || null,
           product_name: s.product_name || cfg?.name || s.category,
@@ -375,146 +519,67 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
     }
     const finishedBreakdown = Array.from(breakdownMap.values());
 
-    // 6. Sold goods mapped to raw material category (linking products to their source raw materials)
-    const [batchRawMappings, rawMaterialsList] = await Promise.all([
-      safe(query<any[]>(
-        `SELECT
-           pb.id,
-           LOWER(TRIM(COALESCE(NULLIF(TRIM(pbi.item_code), ''), NULLIF(TRIM(pc.item_code), ''), ''))) AS item_code,
-           LOWER(TRIM(COALESCE(NULLIF(TRIM(pbi.product_name), ''), NULLIF(TRIM(pc.name), ''), ''))) AS product_name,
-           LOWER(TRIM(COALESCE(NULLIF(TRIM(pbi.category), ''), pb.category, ''))) AS category,
-           TRIM(pb.raw_material_name) AS raw_material_name,
-           LOWER(COALESCE(pb.status, '')) AS status
-         FROM production_batches pb
-         LEFT JOIN production_batch_items pbi ON pbi.batch_id = pb.id
-         LEFT JOIN product_config pc ON (pbi.product_id = pc.id OR (pc.tenant_id = ? AND LOWER(TRIM(pc.category)) = LOWER(TRIM(COALESCE(pbi.category, pb.category)))))
-         WHERE (pb.tenant_id = ? OR pb.tenant_id IS NULL)
-           AND pb.raw_material_name IS NOT NULL AND TRIM(pb.raw_material_name) != ''
-         ORDER BY (CASE WHEN LOWER(COALESCE(pb.status, '')) IN ('finished', 'completed', 'delivered') THEN 1 ELSE 2 END) ASC, pb.id DESC`,
-        [tenantId, tenantId]
-      ), []),
-      safe(query<any[]>(
-        `SELECT id, name, code, uom, default_rate FROM raw_materials WHERE (tenant_id = ? OR tenant_id IS NULL) AND is_active=1 ORDER BY id ASC`,
-        [tenantId]
-      ), [])
-    ]);
+    // 6 & 7. Sold goods mapped to raw material category + itemized sales dispatches log
+    const resolveRawMatForSaleItem = (itemCode: string, itemName: string, rawCat: string): string => {
+      const code = itemCode.toLowerCase();
+      const name = itemName.toLowerCase();
+      const cat  = rawCat.toLowerCase();
+      const normalized = normCat(rawCat, itemName).toLowerCase();
 
-    const rawMatByCode = new Map<string, string>();
-    const rawMatByName = new Map<string, string>();
-    const rawMatByCat  = new Map<string, string>();
-    const finishedRmByCat = new Map<string, string>();
+      if (code && finishedRmByCat.has(code)) return finishedRmByCat.get(code)!;
+      if (name && finishedRmByCat.has(name)) return finishedRmByCat.get(name)!;
+      if (cat && finishedRmByCat.has(cat)) return finishedRmByCat.get(cat)!;
+      if (normalized && finishedRmByCat.has(normalized)) return finishedRmByCat.get(normalized)!;
 
-    for (const b of batchRawMappings) {
-      if (b.raw_material_name) {
-        const isFin = ['finished', 'completed', 'delivered'].includes(b.status);
-        if (b.item_code && !rawMatByCode.has(b.item_code)) rawMatByCode.set(b.item_code, b.raw_material_name);
-        if (b.product_name && !rawMatByName.has(b.product_name)) rawMatByName.set(b.product_name, b.raw_material_name);
-        if (b.category && !rawMatByCat.has(b.category)) rawMatByCat.set(b.category, b.raw_material_name);
+      if (code && rawMatByCode.has(code)) return rawMatByCode.get(code)!;
+      if (name && rawMatByName.has(name)) return rawMatByName.get(name)!;
+      if (cat && rawMatByCat.has(cat)) return rawMatByCat.get(cat)!;
+      if (normalized && rawMatByCat.has(normalized)) return rawMatByCat.get(normalized)!;
 
-        if (isFin) {
-          if (b.item_code && !finishedRmByCat.has(b.item_code)) finishedRmByCat.set(b.item_code, b.raw_material_name);
-          if (b.product_name && !finishedRmByCat.has(b.product_name)) finishedRmByCat.set(b.product_name, b.raw_material_name);
-          if (b.category && !finishedRmByCat.has(b.category)) finishedRmByCat.set(b.category, b.raw_material_name);
-        }
-      }
-    }
-
-    const soldOrderItems = await safe(query<any[]>(
-      `SELECT
-         COALESCE(NULLIF(TRIM(i.item_code), ''), NULLIF(TRIM(pc.item_code), '')) AS item_code,
-         COALESCE(NULLIF(TRIM(i.item_name), ''), NULLIF(TRIM(pc.name), '')) AS item_name,
-         i.category,
-         i.quantity AS qty
-       FROM sales_order_items i
-       JOIN sales_orders o ON o.id = i.order_id
-       LEFT JOIN product_config pc ON (i.product_id = pc.id OR (pc.tenant_id = ? AND LOWER(TRIM(pc.category)) = LOWER(TRIM(i.category))))
-       WHERE (o.tenant_id = ? OR o.tenant_id IS NULL)`,
-      [tenantId, tenantId]
-    ), []);
-
-    const soldByRawMat = new Map<string, number>();
-    for (const s of soldOrderItems) {
-      const code = (s.item_code || '').toLowerCase().trim();
-      const name = (s.item_name || '').toLowerCase().trim();
-      const cat  = (s.category || '').toLowerCase().trim();
-      const qty  = Number(s.qty || 0);
-
-      let mappedRm = '';
-      // 1. Check direct finished batch mapping
-      if (code && finishedRmByCat.has(code)) {
-        mappedRm = finishedRmByCat.get(code)!;
-      } else if (name && finishedRmByCat.has(name)) {
-        mappedRm = finishedRmByCat.get(name)!;
-      } else if (cat && finishedRmByCat.has(cat)) {
-        mappedRm = finishedRmByCat.get(cat)!;
-      }
-      // 2. Check general batch mapping
-      else if (code && rawMatByCode.has(code)) {
-        mappedRm = rawMatByCode.get(code)!;
-      } else if (name && rawMatByName.has(name)) {
-        mappedRm = rawMatByName.get(name)!;
-      } else if (cat && rawMatByCat.has(cat)) {
-        mappedRm = rawMatByCat.get(cat)!;
-      }
-      // 3. Fallback to finished stock in hand
-      else if (finished && finished.length > 0) {
+      if (finished && finished.length > 0) {
         const candidate = finished.find(f => (f.category || '').toLowerCase().includes(cat) || cat.includes((f.category || '').toLowerCase()))
           || finished[0];
-        mappedRm = candidate.category;
+        return candidate.category;
       }
-      // 4. Default fallback
-      else {
-        mappedRm = rawMaterialsList[0]?.name || 'Mixed Fabric';
-      }
+      return rawMaterialsList[0]?.name || 'Mixed Fabric';
+    };
 
-      soldByRawMat.set(mappedRm, (soldByRawMat.get(mappedRm) || 0) + qty);
-    }
-    const sold = Array.from(soldByRawMat.entries()).map(([category, qty]) => ({ category, qty }));
+    const soldByRawMat = new Map<string, number>();
+    const soldDetails = allSalesOrderItems.map((i: any) => {
+      const rawCat = cleanStr(i.category);
+      const rawName = cleanStr(i.item_name);
+      const rawCode = cleanStr(i.item_code);
+      const cfg = (i.product_id ? configById.get(Number(i.product_id)) : null)
+        || (rawCode ? configByCode.get(rawCode.toLowerCase()) : null)
+        || (rawName ? configByName.get(rawName.toLowerCase()) : null)
+        || configByCat.get(rawCat.toLowerCase());
 
-    // 7. Itemized sales dispatches log (with product name, code, size, price)
-    const soldDetailsRaw = await safe(query<any[]>(
-      `SELECT 
-         o.id AS order_id,
-         o.invoice_number,
-         o.order_date,
-         COALESCE(c.name, 'Direct Client') AS client_name,
-         COALESCE(i.item_code, pc.item_code) AS item_code,
-         COALESCE(i.item_name, pc.name, i.category) AS item_name,
-         i.category,
-         i.size,
-         (CASE
-           WHEN LOWER(COALESCE(i.category, '')) LIKE '%salwar%' OR LOWER(COALESCE(i.item_name, '')) LIKE '%salwar%' THEN 'Mixed Fabric (Salwar)'
-           WHEN LOWER(COALESCE(i.category, '')) LIKE '%nighty%' OR LOWER(COALESCE(i.item_name, '')) LIKE '%nighty%' THEN 'Mixed Fabric (Nighty)'
-           ELSE 'Mixed Fabric'
-         END) AS raw_material_name,
-         i.quantity,
-         i.rate_per_pc,
-         (i.quantity * i.rate_per_pc) AS total_amount,
-         o.status
-       FROM sales_order_items i
-       JOIN sales_orders o ON o.id = i.order_id
-       LEFT JOIN clients c ON c.id = o.client_id
-       LEFT JOIN product_config pc ON (i.product_id = pc.id OR (pc.tenant_id = ? AND LOWER(TRIM(pc.category)) = LOWER(TRIM(i.category))))
-       WHERE (o.tenant_id = ? OR o.tenant_id IS NULL)
-       ORDER BY o.order_date DESC, o.id DESC`,
-      [tenantId, tenantId]
-    ), []);
+      const itemCode = rawCode || cleanStr(cfg?.item_code) || null;
+      const itemName = rawName || cleanStr(cfg?.name) || rawCat;
+      const qty = Number(i.quantity || 0);
+      const ratePerPc = Number(i.rate_per_pc || 0);
+      const rm = resolveRawMatForSaleItem(itemCode || '', itemName, rawCat);
 
-    const soldDetails = soldDetailsRaw.map((item: any) => {
-      const code = (item.item_code || '').toLowerCase().trim();
-      const name = (item.item_name || '').toLowerCase().trim();
-      const cat  = (item.category || '').toLowerCase().trim();
-      let rm = '';
-      if (code && finishedRmByCat.has(code)) rm = finishedRmByCat.get(code)!;
-      else if (name && finishedRmByCat.has(name)) rm = finishedRmByCat.get(name)!;
-      else if (cat && finishedRmByCat.has(cat)) rm = finishedRmByCat.get(cat)!;
-      else if (code && rawMatByCode.has(code)) rm = rawMatByCode.get(code)!;
-      else if (name && rawMatByName.has(name)) rm = rawMatByName.get(name)!;
-      else if (cat && rawMatByCat.has(cat)) rm = rawMatByCat.get(cat)!;
-      else if (finished && finished.length > 0) rm = finished[0].category;
-      else rm = item.raw_material_name || rawMaterialsList[0]?.name || 'Mixed Fabric';
-      return { ...item, raw_material_name: rm };
+      soldByRawMat.set(rm, (soldByRawMat.get(rm) || 0) + qty);
+
+      return {
+        order_id: i.order_id,
+        invoice_number: i.invoice_number,
+        order_date: i.order_date,
+        client_name: i.client_name || 'Direct Client',
+        item_code: itemCode,
+        item_name: itemName,
+        category: i.category,
+        size: i.size,
+        raw_material_name: rm,
+        quantity: qty,
+        rate_per_pc: ratePerPc,
+        total_amount: qty * ratePerPc,
+        status: i.status
+      };
     });
+
+    const sold = Array.from(soldByRawMat.entries()).map(([category, qty]) => ({ category, qty }));
 
     // 8. Active raw materials master list
     const rawMaterials = rawMaterialsList;
@@ -537,7 +602,7 @@ export async function getStockByVendor(req: AuthRequest, res: Response): Promise
        FROM (
          SELECT
            (CASE 
-             WHEN LOWER(pi.category) LIKE '%salwar%' THEN 'Mixed Fabric (Salwar)'
+             WHEN LOWER(TRIM(pi.category)) IN ('salwar', 'salwar_suit', 'salwar suit', 'mixed fabric (salwar)') THEN 'Mixed Fabric (Salwar)'
              WHEN LOWER(pi.category) LIKE '%nighty%' THEN 'Mixed Fabric (Nighty)'
              WHEN pi.category = 'shawl_nighty_lace' THEN 'Mixed Fabric (Nighty)'
              WHEN pi.category = '' OR pi.category IS NULL OR LOWER(pi.category) = 'mixed' THEN 'Mixed Fabric'
@@ -552,7 +617,7 @@ export async function getStockByVendor(req: AuthRequest, res: Response): Promise
          UNION ALL
          SELECT 
            (CASE 
-             WHEN LOWER(sm.category) LIKE '%salwar%' THEN 'Mixed Fabric (Salwar)'
+             WHEN LOWER(TRIM(sm.category)) IN ('salwar', 'salwar_suit', 'salwar suit', 'mixed fabric (salwar)') THEN 'Mixed Fabric (Salwar)'
              WHEN LOWER(sm.category) LIKE '%nighty%' THEN 'Mixed Fabric (Nighty)'
              WHEN sm.category = 'shawl_nighty_lace' THEN 'Mixed Fabric (Nighty)'
              WHEN sm.category = '' OR sm.category IS NULL OR LOWER(sm.category) = 'mixed' THEN 'Mixed Fabric'

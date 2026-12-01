@@ -146,6 +146,7 @@ export default function StockPage() {
   });
 
   // Reconcile sold against finished so if sold was mapped to a variant raw material, it deducts from the finished batch
+  const isNightyCat = cat => normalize(cat).includes('nighty');
   const excessPool = new Map();
   for (const r of rawRows) {
     if (r.sold > r.totalFin) {
@@ -155,9 +156,12 @@ export default function StockPage() {
 
   const allRows = rawRows.map(r => {
     let effectiveSold = r.sold;
+    const targetNighty = isNightyCat(r.cat);
     if (r.totalFin > effectiveSold && excessPool.size > 0) {
       for (const [otherCat, excessQty] of excessPool.entries()) {
         if (excessQty <= 0 || otherCat === r.cat) continue;
+        // Isolate nighty excess to nighty rows so legacy nighty oversales don't affect active salwar fabrics
+        if (isNightyCat(otherCat) !== targetNighty) continue;
         const canAbsorb = r.totalFin - effectiveSold;
         const transfer = Math.min(canAbsorb, excessQty);
         effectiveSold += transfer;
