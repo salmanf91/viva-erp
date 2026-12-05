@@ -134,6 +134,27 @@ export default function StockPage() {
   }
   const allRawCats = Array.from(uniqueCatsMap.values());
 
+  const getFinishedBatches = (cat) => {
+    const map = summary?.finishedBatchesByRm;
+    if (!map || !cat) return [];
+    const targetNorm = normalize(cat);
+    const list = [];
+    const seenIds = new Set();
+    for (const [k, batches] of Object.entries(map)) {
+      const kNorm = normalize(k);
+      const mapped = mapToRawMaterial(k);
+      if (kNorm === targetNorm || mapped === cat || normalize(mapped) === targetNorm) {
+        for (const b of (batches || [])) {
+          if (!seenIds.has(b.id)) {
+            seenIds.add(b.id);
+            list.push(b);
+          }
+        }
+      }
+    }
+    return list;
+  };
+
   // Build rows keyed by raw material
   const rawRows = allRawCats.map((cat, idx) => {
     const rec      = get(summary?.received,  cat);
@@ -144,38 +165,34 @@ export default function StockPage() {
     const avail    = Math.max(0, rec - used); // Unallocated raw fabric remaining
     const color    = getColor(cat, idx);
     const label    = getLabel(cat);
-    return { cat, label, color, rec, alloc, totalFin, sold, used, avail };
+    const batches  = getFinishedBatches(cat);
+    return { cat, label, color, rec, alloc, totalFin, sold, used, avail, batches };
   });
 
-  // Reconcile sold against finished so if sold was mapped to a variant raw material, it deducts from the finished batch
+  // Transfer unbatched sold rows (totalFin === 0 && sold > 0) to matching finished rows WITHOUT double-counting
   const isNightyCat = cat => normalize(cat).includes('nighty');
-  const excessPool = new Map();
-  for (const r of rawRows) {
-    if (r.sold > r.totalFin) {
-      excessPool.set(r.cat, r.sold - r.totalFin);
+  const adjustedSold = new Map(rawRows.map(r => [r.cat, r.sold]));
+
+  for (const src of rawRows) {
+    if (src.totalFin > 0 || (adjustedSold.get(src.cat) || 0) <= 0) continue;
+    let srcSold = adjustedSold.get(src.cat) || 0;
+    const srcNighty = isNightyCat(src.cat);
+    for (const dest of rawRows) {
+      if (srcSold <= 0 || dest.cat === src.cat) continue;
+      if (isNightyCat(dest.cat) !== srcNighty) continue;
+      const destSold = adjustedSold.get(dest.cat) || 0;
+      const canAbsorb = Math.max(0, dest.totalFin - destSold);
+      if (canAbsorb > 0) {
+        const transfer = Math.min(canAbsorb, srcSold);
+        adjustedSold.set(dest.cat, destSold + transfer);
+        srcSold -= transfer;
+      }
     }
+    adjustedSold.set(src.cat, srcSold);
   }
 
   const allRows = rawRows.map(r => {
-    let effectiveSold = r.sold;
-    const targetNighty = isNightyCat(r.cat);
-    if (r.totalFin > effectiveSold && excessPool.size > 0) {
-      for (const [otherCat, excessQty] of excessPool.entries()) {
-        if (excessQty <= 0 || otherCat === r.cat) continue;
-        // Isolate nighty excess to nighty rows so legacy nighty oversales don't affect active salwar fabrics
-        if (isNightyCat(otherCat) !== targetNighty) continue;
-        const canAbsorb = r.totalFin - effectiveSold;
-        const transfer = Math.min(canAbsorb, excessQty);
-        effectiveSold += transfer;
-        excessPool.set(otherCat, excessQty - transfer);
-      }
-    }
-    return { ...r, effectiveSold };
-  }).map(r => {
-    let finalSold = r.effectiveSold;
-    if (r.totalFin === 0 && excessPool.has(r.cat)) {
-      finalSold = excessPool.get(r.cat) || 0;
-    }
+    const finalSold = adjustedSold.get(r.cat) || 0;
     const fin = Math.max(0, r.totalFin - finalSold);
     return { ...r, sold: finalSold, fin };
   }).filter(r => r.rec > 0 || r.alloc > 0 || r.totalFin > 0 || r.sold > 0);
@@ -398,9 +415,9 @@ export default function StockPage() {
                 <div><strong>1. Received:</strong> Raw fabric purchased from bills ({filteredTotals.rec} pcs).</div>
                 <div><strong>2. In Production:</strong> Fabric active in cutting/stitching ({filteredTotals.alloc} pcs).</div>
                 <div><strong>3. Produced:</strong> Completed batches ({filteredTotals.totalFin} pcs).</div>
-                <div><strong>4. Sold / Dispatched:</strong> Invoiced sales ({filteredTotals.sold} pcs).</div>
-                <div><strong>5. On Hand:</strong> Unsold finished goods ({filteredTotals.fin} pcs).</div>
-                <div><strong>6. Available:</strong> Remaining unallocated raw fabric ({filteredTotals.avail} pcs).</div>
+                <div><strong>4. Available Fabric:</strong> Remaining unallocated raw fabric ({filteredTotals.avail} pcs).</div>
+                <div><strong>5. Sold / Dispatched:</strong> Invoiced sales ({filteredTotals.sold} pcs).</div>
+                <div><strong>6. On Hand:</strong> Unsold finished goods ({filteredTotals.fin} pcs).</div>
               </div>
             </div>
 
@@ -414,32 +431,57 @@ export default function StockPage() {
                     <th style={{ textAlign: 'right' }}>Received</th>
                     <th style={{ textAlign: 'right' }}>In Prod. (Active)</th>
                     <th style={{ textAlign: 'right' }}>Finished Produced</th>
+                    <th style={{ textAlign: 'right' }}>Available Fabric</th>
                     <th style={{ textAlign: 'right' }}>Sold / Dispatched</th>
                     <th style={{ textAlign: 'right' }}>Finished (On Hand)</th>
-                    <th style={{ textAlign: 'right' }}>Available Fabric</th>
                     <th style={{ textAlign: 'right' }}>Utilisation %</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredRows.map(({ cat, label, color, rec, alloc, totalFin, sold, fin, used, avail }) => (
+                  {filteredRows.map(({ cat, label, color, rec, alloc, totalFin, sold, fin, used, avail, batches }) => (
                     <tr key={cat}>
                       <td>
-                        <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: color, marginRight: 8 }} />
-                        <strong>{label}</strong>
-                        {cat === 'shawl_nighty' && alloc > 0 && (
-                          <span style={{ fontSize: 11, color: 'var(--muted)', marginLeft: 8 }}>
-                            ({shawlPlain} plain · {shawlLace} lace in prod.)
-                          </span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: color, flexShrink: 0 }} />
+                          <strong>{label}</strong>
+                          {cat === 'shawl_nighty' && alloc > 0 && (
+                            <span style={{ fontSize: 11, color: 'var(--muted)' }}>
+                              ({shawlPlain} plain · {shawlLace} lace in prod.)
+                            </span>
+                          )}
+                        </div>
+                        {totalFin > 0 && batches && batches.length > 0 && (
+                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4, paddingLeft: 18 }}>
+                            {batches.slice(-3).reverse().map(b => (
+                              <span
+                                key={b.id || b.batch_number}
+                                className="badge b-blue"
+                                style={{ fontSize: 10, fontFamily: 'monospace' }}
+                                title={`${b.batch_number}: ${b.qty} pcs finished`}
+                              >
+                                🏁 {b.batch_number} ({b.qty})
+                              </span>
+                            ))}
+                            {batches.length > 3 && (
+                              <span
+                                className="badge b-gray"
+                                style={{ fontSize: 10 }}
+                                title={batches.map(b => `${b.batch_number} (${b.qty})`).join(', ')}
+                              >
+                                +{batches.length - 3} more
+                              </span>
+                            )}
+                          </div>
                         )}
                       </td>
                       <td style={{ textAlign: 'right', fontWeight: 600 }}>{rec} pcs</td>
                       <td style={{ textAlign: 'right', color: '#f59e0b', fontWeight: 700 }}>{alloc} pcs</td>
                       <td style={{ textAlign: 'right', color: '#0891b2', fontWeight: 700 }}>{totalFin} pcs</td>
-                      <td style={{ textAlign: 'right', color: '#d97706', fontWeight: 700 }}>{sold} pcs</td>
-                      <td style={{ textAlign: 'right', color: '#10b981', fontWeight: 800 }}>{fin} pcs</td>
                       <td style={{ textAlign: 'right' }}>
                         <span className={`badge ${avail > 0 ? 'b-green' : 'b-gray'}`}>{avail} pcs left</span>
                       </td>
+                      <td style={{ textAlign: 'right', color: '#d97706', fontWeight: 700 }}>{sold} pcs</td>
+                      <td style={{ textAlign: 'right', color: '#10b981', fontWeight: 800 }}>{fin} pcs</td>
                       <td style={{ textAlign: 'right' }}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8 }}>
                           <div style={{ width: 80 }}>
@@ -458,11 +500,11 @@ export default function StockPage() {
                       <td style={{ textAlign: 'right' }}>{filteredTotals.rec} pcs</td>
                       <td style={{ textAlign: 'right', color: '#f59e0b' }}>{filteredTotals.alloc} pcs</td>
                       <td style={{ textAlign: 'right', color: '#0891b2' }}>{filteredTotals.totalFin} pcs</td>
-                      <td style={{ textAlign: 'right', color: '#d97706' }}>{filteredTotals.sold} pcs</td>
-                      <td style={{ textAlign: 'right', color: '#10b981' }}>{filteredTotals.fin} pcs</td>
                       <td style={{ textAlign: 'right' }}>
                         <span className={`badge ${filteredTotals.avail > 0 ? 'b-green' : 'b-gray'}`}>{filteredTotals.avail} pcs</span>
                       </td>
+                      <td style={{ textAlign: 'right', color: '#d97706' }}>{filteredTotals.sold} pcs</td>
+                      <td style={{ textAlign: 'right', color: '#10b981' }}>{filteredTotals.fin} pcs</td>
                       <td style={{ textAlign: 'right', color: 'var(--muted)' }}>
                         {filteredTotals.rec > 0 ? Math.min(100, Math.round((filteredTotals.used / filteredTotals.rec) * 100)) : 0}%
                       </td>
@@ -660,6 +702,15 @@ export default function StockPage() {
                           )}
                           <strong style={{ fontSize: 13 }}>{item.product_name || getLabel(item.category)}</strong>
                         </div>
+                        {produced > 0 && item.batch_numbers && item.batch_numbers.length > 0 && (
+                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
+                            {item.batch_numbers.map(bn => (
+                              <span key={bn} className="badge b-cyan" style={{ fontSize: 10, fontFamily: 'monospace' }}>
+                                🏁 {bn}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </td>
                       <td>
                         {item.size ? (

@@ -257,23 +257,48 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
       batchItemsByBatchId.get(bId)!.push(pbi);
     }
 
-    // Build producedBreakdown and raw material mappings from batches + batch items
-    const producedGroupMap = new Map<string, any>();
-    const rawMatByCode    = new Map<string, string>();
-    const rawMatByName    = new Map<string, string>();
-    const rawMatByCat     = new Map<string, string>();
-    const finishedRmByCat = new Map<string, string>();
+    const deriveBatchRawMat = (pb: any): string => {
+      const rm = cleanStr(pb.raw_material_name);
+      if (rm) return rm;
+      const c = cleanStr(pb.category);
+      const cl = c.toLowerCase();
+      if (['salwar', 'salwar_suit', 'salwar suit', 'mixed fabric (salwar)'].includes(cl)) return 'Mixed Fabric (Salwar)';
+      if (cl.includes('nighty') || c === 'shawl_nighty_lace') return 'Mixed Fabric (Nighty)';
+      if (!c || cl === 'mixed') return 'Mixed Fabric';
+      return c;
+    };
 
-    const sortedBatches = [...allBatches].sort((a, b) => {
-      const aFin = ['finished', 'completed', 'delivered'].includes(cleanStr(a.status).toLowerCase()) ? 1 : 2;
-      const bFin = ['finished', 'completed', 'delivered'].includes(cleanStr(b.status).toLowerCase()) ? 1 : 2;
-      if (aFin !== bFin) return aFin - bFin;
-      return Number(b.id) - Number(a.id);
+    // Build producedBreakdown, finishedBatchesByRm, and chronological finished batch pool
+    const producedGroupMap = new Map<string, any>();
+    const finishedBatchesByRm: Record<string, Array<{ id: number; batch_number: string; batch_date: any; qty: number }>> = {};
+    const finishedBatchPool: Array<{
+      id: number;
+      batchNumber: string;
+      batchDate: string;
+      rawMat: string;
+      isNighty: boolean;
+      totalProduced: number;
+      remaining: number;
+      productIds: Set<number>;
+      codes: Set<string>;
+      names: Set<string>;
+      categories: Set<string>;
+    }> = [];
+
+    const chronoBatches = [...allBatches].sort((a, b) => {
+      const dA = cleanStr(a.batch_date);
+      const dB = cleanStr(b.batch_date);
+      if (dA !== dB) return dA.localeCompare(dB);
+      return Number(a.id) - Number(b.id);
     });
 
-    for (const pb of sortedBatches) {
+    for (const pb of chronoBatches) {
       const isFin = ['finished', 'completed', 'delivered'].includes(cleanStr(pb.status).toLowerCase());
-      const rmName = cleanStr(pb.raw_material_name);
+      if (!isFin) continue;
+
+      const rmName = deriveBatchRawMat(pb);
+      const batchNo = cleanStr(pb.batch_number) || `BATCH-${pb.id}`;
+      const batchQty = Number(pb.quantity || 0);
       const bItems = batchItemsByBatchId.get(Number(pb.id)) || [];
       const lineItems = bItems.length > 0 ? bItems : [{
         product_id: null,
@@ -281,9 +306,37 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
         product_name: null,
         category: pb.category,
         size: 'Free Size',
-        quantity: Number(pb.quantity || 0),
+        quantity: batchQty,
         selling_rate: null
       }];
+
+      if (!finishedBatchesByRm[rmName]) finishedBatchesByRm[rmName] = [];
+      finishedBatchesByRm[rmName].push({
+        id: Number(pb.id),
+        batch_number: batchNo,
+        batch_date: pb.batch_date || null,
+        qty: batchQty
+      });
+
+      const isNightyBatch = rmName.toLowerCase().includes('nighty')
+        || cleanStr(pb.category).toLowerCase().includes('nighty');
+
+      const poolEntry = {
+        id: Number(pb.id),
+        batchNumber: batchNo,
+        batchDate: cleanStr(pb.batch_date),
+        rawMat: rmName,
+        isNighty: isNightyBatch,
+        totalProduced: batchQty,
+        remaining: batchQty,
+        productIds: new Set<number>(),
+        codes: new Set<string>(),
+        names: new Set<string>(),
+        categories: new Set<string>(),
+      };
+
+      const pbCatLc = cleanStr(pb.category).toLowerCase();
+      if (pbCatLc) poolEntry.categories.add(pbCatLc);
 
       for (const pbi of lineItems) {
         const rawCat = cleanStr(pbi.category) || cleanStr(pb.category);
@@ -291,35 +344,23 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
           || (cleanStr(pbi.item_code) ? configByCode.get(cleanStr(pbi.item_code).toLowerCase()) : null)
           || configByCat.get(rawCat.toLowerCase());
 
+        const prodId = pbi.product_id ? Number(pbi.product_id) : (cfg?.id ? Number(cfg.id) : null);
         const itemCode = cleanStr(pbi.item_code) || cleanStr(cfg?.item_code) || null;
         const prodName = cleanStr(pbi.product_name) || cleanStr(cfg?.name) || rawCat;
         const normCategory = normCat(rawCat, prodName);
         const sizeVal = cleanStr(pbi.size) || cleanStr(pbi.size_label) || 'Free Size';
         const lineQty = Number(pbi.quantity || 0) > 0
           ? Number(pbi.quantity)
-          : (lineItems.length === 1 ? Number(pb.quantity || 0) : 0);
+          : (lineItems.length === 1 ? batchQty : 0);
         const lineRate = Number(pbi.selling_rate || cfg?.selling_rate || 0);
 
-        if (rmName) {
-          const codeLc = (itemCode || '').toLowerCase();
-          const nameLc = prodName.toLowerCase();
-          const rawCatLc = rawCat.toLowerCase();
-          const normCatLc = normCategory.toLowerCase();
+        if (prodId) poolEntry.productIds.add(prodId);
+        if (itemCode) poolEntry.codes.add(itemCode.toLowerCase());
+        if (prodName) poolEntry.names.add(prodName.toLowerCase());
+        if (rawCat) poolEntry.categories.add(rawCat.toLowerCase());
+        if (normCategory) poolEntry.categories.add(normCategory.toLowerCase());
 
-          if (codeLc && !rawMatByCode.has(codeLc)) rawMatByCode.set(codeLc, rmName);
-          if (nameLc && !rawMatByName.has(nameLc)) rawMatByName.set(nameLc, rmName);
-          if (rawCatLc && !rawMatByCat.has(rawCatLc)) rawMatByCat.set(rawCatLc, rmName);
-          if (normCatLc && !rawMatByCat.has(normCatLc)) rawMatByCat.set(normCatLc, rmName);
-
-          if (isFin) {
-            if (codeLc && !finishedRmByCat.has(codeLc)) finishedRmByCat.set(codeLc, rmName);
-            if (nameLc && !finishedRmByCat.has(nameLc)) finishedRmByCat.set(nameLc, rmName);
-            if (rawCatLc && !finishedRmByCat.has(rawCatLc)) finishedRmByCat.set(rawCatLc, rmName);
-            if (normCatLc && !finishedRmByCat.has(normCatLc)) finishedRmByCat.set(normCatLc, rmName);
-          }
-        }
-
-        if (isFin && lineQty > 0) {
+        if (lineQty > 0) {
           const gKey = `${(itemCode || '').toLowerCase()}__${prodName.toLowerCase()}__${normCategory.toLowerCase()}__${sizeVal.toLowerCase()}`;
           if (!producedGroupMap.has(gKey)) {
             producedGroupMap.set(gKey, {
@@ -328,16 +369,25 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
               category: normCategory,
               size: sizeVal,
               selling_rate: lineRate,
-              produced_qty: 0
+              produced_qty: 0,
+              batchNumbers: new Set<string>()
             });
           }
           const grp = producedGroupMap.get(gKey)!;
           grp.produced_qty += lineQty;
+          grp.batchNumbers.add(batchNo);
           if (lineRate > grp.selling_rate) grp.selling_rate = lineRate;
         }
       }
+
+      if (batchQty > 0) {
+        finishedBatchPool.push(poolEntry);
+      }
     }
-    const producedBreakdown = Array.from(producedGroupMap.values());
+    const producedBreakdown = Array.from(producedGroupMap.values()).map(g => ({
+      ...g,
+      batch_numbers: Array.from(g.batchNumbers)
+    }));
 
     // Build soldBreakdown in JS from allSalesOrderItems
     const soldGroupMap = new Map<string, any>();
@@ -398,6 +448,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
         product_name: r.product_name || cfg?.name || r.category,
         category: r.category,
         size: r.size,
+        batch_numbers: r.batch_numbers || [],
         selling_rate: sellingPrice,
         price: sellingPrice,
         produced_qty: Number(r.produced_qty || 0),
@@ -431,7 +482,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
       const nameKey = (s.product_name || '').toLowerCase().trim();
       let remainingSold = Number(s.sold_qty || 0);
 
-      // 1. Try exact match by code+size, name+size, or cat+size
+      // 1. Try exact match by code+size, name+size, or cat+size (deduct up to on_hand_qty first, then overflow to next candidate)
       let exactItem: any = null;
       if (codeKey && byCodeAndSize.has(`${codeKey}__${sizeKey}`)) {
         exactItem = byCodeAndSize.get(`${codeKey}__${sizeKey}`);
@@ -507,6 +558,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
           product_name: s.product_name || cfg?.name || s.category,
           category: s.category,
           size: s.size,
+          batch_numbers: [],
           selling_rate: sellingPrice,
           price: sellingPrice,
           produced_qty: 0,
@@ -519,32 +571,99 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
     }
     const finishedBreakdown = Array.from(breakdownMap.values());
 
-    // 6 & 7. Sold goods mapped to raw material category + itemized sales dispatches log
-    const resolveRawMatForSaleItem = (itemCode: string, itemName: string, rawCat: string): string => {
-      const code = itemCode.toLowerCase();
-      const name = itemName.toLowerCase();
-      const cat  = rawCat.toLowerCase();
-      const normalized = normCat(rawCat, itemName).toLowerCase();
-
-      if (code && finishedRmByCat.has(code)) return finishedRmByCat.get(code)!;
-      if (name && finishedRmByCat.has(name)) return finishedRmByCat.get(name)!;
-      if (cat && finishedRmByCat.has(cat)) return finishedRmByCat.get(cat)!;
-      if (normalized && finishedRmByCat.has(normalized)) return finishedRmByCat.get(normalized)!;
-
-      if (code && rawMatByCode.has(code)) return rawMatByCode.get(code)!;
-      if (name && rawMatByName.has(name)) return rawMatByName.get(name)!;
-      if (cat && rawMatByCat.has(cat)) return rawMatByCat.get(cat)!;
-      if (normalized && rawMatByCat.has(normalized)) return rawMatByCat.get(normalized)!;
-
-      if (finished && finished.length > 0) {
-        const candidate = finished.find(f => (f.category || '').toLowerCase().includes(cat) || cat.includes((f.category || '').toLowerCase()))
-          || finished[0];
-        return candidate.category;
-      }
-      return rawMaterialsList[0]?.name || 'Mixed Fabric';
-    };
+    // 6 & 7. Chronological FIFO allocation of sold goods against finished batches per raw material
+    const chronoSales = [...allSalesOrderItems].sort((a, b) => {
+      const dA = cleanStr(a.order_date);
+      const dB = cleanStr(b.order_date);
+      if (dA !== dB) return dA.localeCompare(dB);
+      const oA = Number(a.order_id || 0);
+      const oB = Number(b.order_id || 0);
+      if (oA !== oB) return oA - oB;
+      return Number(a.id || 0) - Number(b.id || 0);
+    });
 
     const soldByRawMat = new Map<string, number>();
+    const allocatedRmBySaleRow = new Map<any, { primaryRm: string; matchedBatches: string[] }>();
+
+    const deductFromPool = (candidates: typeof finishedBatchPool, qtyNeeded: number, matchedBatches: string[]): number => {
+      let rem = qtyNeeded;
+      for (const b of candidates) {
+        if (rem <= 0) break;
+        if (b.remaining > 0) {
+          const take = Math.min(b.remaining, rem);
+          b.remaining -= take;
+          rem -= take;
+          soldByRawMat.set(b.rawMat, (soldByRawMat.get(b.rawMat) || 0) + take);
+          if (!matchedBatches.includes(b.batchNumber)) matchedBatches.push(b.batchNumber);
+        }
+      }
+      return rem;
+    };
+
+    for (const i of chronoSales) {
+      const rawCat = cleanStr(i.category);
+      const rawName = cleanStr(i.item_name);
+      const rawCode = cleanStr(i.item_code);
+      const cfg = (i.product_id ? configById.get(Number(i.product_id)) : null)
+        || (rawCode ? configByCode.get(rawCode.toLowerCase()) : null)
+        || (rawName ? configByName.get(rawName.toLowerCase()) : null)
+        || configByCat.get(rawCat.toLowerCase());
+
+      const prodId = i.product_id ? Number(i.product_id) : (cfg?.id ? Number(cfg.id) : null);
+      const itemCode = (rawCode || cleanStr(cfg?.item_code)).toLowerCase();
+      const itemName = (rawName || cleanStr(cfg?.name) || rawCat).toLowerCase();
+      const catLc = rawCat.toLowerCase();
+      const normCatLc = normCat(rawCat, itemName).toLowerCase();
+      const sIsNighty = catLc.includes('nighty') || itemName.includes('nighty');
+
+      let rem = Number(i.quantity || 0);
+      if (rem <= 0) continue;
+
+      const familyBatches = finishedBatchPool.filter(b => b.isNighty === sIsNighty);
+      const matchedBatches: string[] = [];
+
+      // Tier 1: Exact SKU / Product ID / Product Name match (chronological FIFO within matching batches)
+      const exactMatches = familyBatches.filter(b =>
+        (prodId && b.productIds.has(prodId)) ||
+        (itemCode && b.codes.has(itemCode)) ||
+        (itemName && b.names.has(itemName))
+      );
+      rem = deductFromPool(exactMatches, rem, matchedBatches);
+
+      // Tier 2: Category match (chronological FIFO within matching category batches)
+      if (rem > 0) {
+        const catMatches = familyBatches.filter(b =>
+          (catLc && b.categories.has(catLc)) ||
+          (normCatLc && b.categories.has(normCatLc))
+        );
+        rem = deductFromPool(catMatches, rem, matchedBatches);
+      }
+
+      // Tier 3: Same-family fallback (any remaining finished stock in nighty or salwar family)
+      if (rem > 0) {
+        rem = deductFromPool(familyBatches, rem, matchedBatches);
+      }
+
+      // Tier 4: Genuine oversale beyond all finished batches (attribute once, never double-counted)
+      let overflowRm = '';
+      if (rem > 0) {
+        if (sIsNighty) {
+          overflowRm = 'Mixed Fabric (Nighty)';
+        } else {
+          const lastExact = [...exactMatches].pop();
+          const lastFamily = [...familyBatches].pop();
+          overflowRm = lastExact?.rawMat || lastFamily?.rawMat || 'Mixed Fabric (Salwar)';
+        }
+        soldByRawMat.set(overflowRm, (soldByRawMat.get(overflowRm) || 0) + rem);
+      }
+
+      const firstBatch = exactMatches[0] || familyBatches[0];
+      allocatedRmBySaleRow.set(i, {
+        primaryRm: firstBatch?.rawMat || overflowRm || (sIsNighty ? 'Mixed Fabric (Nighty)' : 'Mixed Fabric (Salwar)'),
+        matchedBatches
+      });
+    }
+
     const soldDetails = allSalesOrderItems.map((i: any) => {
       const rawCat = cleanStr(i.category);
       const rawName = cleanStr(i.item_name);
@@ -558,9 +677,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
       const itemName = rawName || cleanStr(cfg?.name) || rawCat;
       const qty = Number(i.quantity || 0);
       const ratePerPc = Number(i.rate_per_pc || 0);
-      const rm = resolveRawMatForSaleItem(itemCode || '', itemName, rawCat);
-
-      soldByRawMat.set(rm, (soldByRawMat.get(rm) || 0) + qty);
+      const allocInfo = allocatedRmBySaleRow.get(i);
 
       return {
         order_id: i.order_id,
@@ -571,7 +688,8 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
         item_name: itemName,
         category: i.category,
         size: i.size,
-        raw_material_name: rm,
+        raw_material_name: allocInfo?.primaryRm || 'Mixed Fabric (Salwar)',
+        batch_numbers: allocInfo?.matchedBatches || [],
         quantity: qty,
         rate_per_pc: ratePerPc,
         total_amount: qty * ratePerPc,
@@ -584,7 +702,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
     // 8. Active raw materials master list
     const rawMaterials = rawMaterialsList;
 
-    res.json({ received, allocated, finished, shawlBreakdown, finishedBreakdown, sold, soldDetails, rawMaterials });
+    res.json({ received, allocated, finished, shawlBreakdown, finishedBreakdown, finishedBatchesByRm, sold, soldDetails, rawMaterials });
   } catch (error) {
     console.error('getStockSummary error:', error);
     res.status(500).json({ message: 'Server error', error: error instanceof Error ? error.message : String(error) });
