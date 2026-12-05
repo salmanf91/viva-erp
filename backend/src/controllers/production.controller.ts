@@ -38,12 +38,16 @@ export async function getBatches(req: AuthRequest, res: Response): Promise<void>
 
     // Fetch product configs and size rates to attach SKU (item_code) and selling price
     const configRows = await query<any[]>(
-      `SELECT category, name, item_code, selling_rate FROM product_config WHERE tenant_id = ?`,
+      `SELECT id, category, name, item_code, selling_rate FROM product_config WHERE tenant_id = ?`,
       [tenantId]
     ).catch(() => []);
-    const configMap = new Map<string, any>();
+    const configById  = new Map<number, any>();
+    const configMap   = new Map<string, any>();
+    const configBySku = new Map<string, any>();
     for (const c of configRows) {
-      configMap.set((c.category || '').toLowerCase(), c);
+      if (c.id) configById.set(Number(c.id), c);
+      if (c.category) configMap.set((c.category || '').toLowerCase(), c);
+      if (c.item_code) configBySku.set((c.item_code || '').toLowerCase().trim(), c);
     }
 
     const sizeRateRows = await query<any[]>(
@@ -58,43 +62,29 @@ export async function getBatches(req: AuthRequest, res: Response): Promise<void>
     if (allBatchIds.length > 0) {
       try {
         const batchItems = await query<any[]>(
-          `SELECT pbi.*, pc.name AS product_name, pc.item_code, pc.selling_rate AS base_selling_rate
-           FROM production_batch_items pbi
-           LEFT JOIN product_config pc ON (LOWER(pc.category) = LOWER(pbi.category) AND pc.tenant_id = pbi.tenant_id)
-           WHERE pbi.tenant_id = ? AND pbi.batch_id IN (${allBatchIds.map(() => '?').join(',')})
-           ORDER BY pbi.id ASC`,
+          `SELECT * FROM production_batch_items WHERE tenant_id = ? AND batch_id IN (${allBatchIds.map(() => '?').join(',')}) ORDER BY id ASC`,
           [tenantId, ...allBatchIds]
         );
         for (const item of batchItems) {
           const cat = (item.category || '').toLowerCase();
-          const size = (item.size || '').toLowerCase();
+          const size = (item.size || item.size_label || '').toLowerCase();
+          const cfg = (item.product_id ? configById.get(Number(item.product_id)) : null)
+            || (item.item_code ? configBySku.get(String(item.item_code).toLowerCase().trim()) : null)
+            || configMap.get(cat);
           const sizePrice = sizeRateMap.get(`${cat}__${size}`);
-          item.selling_rate = sizePrice !== undefined ? sizePrice : Number(item.base_selling_rate || configMap.get(cat)?.selling_rate || 0);
-          if (!item.item_code) item.item_code = configMap.get(cat)?.item_code || null;
-          if (!item.product_name) item.product_name = configMap.get(cat)?.name || null;
+          const savedRate = Number(item.selling_rate || 0);
+
+          item.selling_rate = savedRate > 0
+            ? savedRate
+            : (sizePrice !== undefined ? sizePrice : Number(cfg?.selling_rate || 0));
+          item.product_id = item.product_id || cfg?.id || null;
+          item.item_code = item.item_code || cfg?.item_code || null;
+          item.product_name = item.product_name || cfg?.name || null;
 
           if (!itemsByBatch.has(item.batch_id)) itemsByBatch.set(item.batch_id, []);
           itemsByBatch.get(item.batch_id)!.push(item);
         }
-      } catch {
-        try {
-          const batchItems = await query<any[]>(
-            `SELECT * FROM production_batch_items WHERE tenant_id = ? AND batch_id IN (${allBatchIds.map(() => '?').join(',')}) ORDER BY id ASC`,
-            [tenantId, ...allBatchIds]
-          );
-          for (const item of batchItems) {
-            const cat = (item.category || '').toLowerCase();
-            const size = (item.size || '').toLowerCase();
-            const sizePrice = sizeRateMap.get(`${cat}__${size}`);
-            item.selling_rate = sizePrice !== undefined ? sizePrice : Number(configMap.get(cat)?.selling_rate || 0);
-            item.item_code = configMap.get(cat)?.item_code || null;
-            item.product_name = configMap.get(cat)?.name || null;
-
-            if (!itemsByBatch.has(item.batch_id)) itemsByBatch.set(item.batch_id, []);
-            itemsByBatch.get(item.batch_id)!.push(item);
-          }
-        } catch {}
-      }
+      } catch {}
 
       try {
         const staffProgress = await query<any[]>(
@@ -226,6 +216,10 @@ export async function createBatch(req: AuthRequest, res: Response): Promise<void
 
     // Normalize items
     let parsedItems: Array<{
+      product_id?: number | null;
+      item_code?: string | null;
+      product_name?: string | null;
+      selling_rate?: number;
       category: string;
       size?: string | null;
       quantity: number;
@@ -243,7 +237,11 @@ export async function createBatch(req: AuthRequest, res: Response): Promise<void
       parsedItems = items
         .filter(it => it && (Number(it.quantity) > 0 || it.category))
         .map(it => ({
-          category: it.category || category || 'ordinary_nighty',
+          product_id: it.product_id ? Number(it.product_id) : null,
+          item_code: it.item_code ? String(it.item_code).trim() : null,
+          product_name: it.product_name ? String(it.product_name).trim() : null,
+          selling_rate: it.selling_rate !== undefined && it.selling_rate !== null && it.selling_rate !== '' ? Number(it.selling_rate) : undefined,
+          category: it.category || category || 'salwar_suit',
           size: it.size ? String(it.size).trim() : null,
           quantity: Number(it.quantity) || 0,
           cut_rate: it.cut_rate !== undefined && it.cut_rate !== null ? Number(it.cut_rate) : undefined,
@@ -259,7 +257,11 @@ export async function createBatch(req: AuthRequest, res: Response): Promise<void
 
     if (parsedItems.length === 0) {
       parsedItems = [{
-        category: category || 'ordinary_nighty',
+        product_id: req.body.product_id ? Number(req.body.product_id) : null,
+        item_code: req.body.item_code ? String(req.body.item_code).trim() : null,
+        product_name: req.body.product_name ? String(req.body.product_name).trim() : null,
+        selling_rate: req.body.selling_rate !== undefined && req.body.selling_rate !== null && req.body.selling_rate !== '' ? Number(req.body.selling_rate) : undefined,
+        category: category || 'salwar_suit',
         size: req.body.size ? String(req.body.size).trim() : null,
         quantity: Number(quantity) || 0,
         cut_rate: cut_rate !== undefined && cut_rate !== null ? Number(cut_rate) : undefined,
@@ -279,8 +281,9 @@ export async function createBatch(req: AuthRequest, res: Response): Promise<void
       [tenantId]
     ) as any[];
     const configMap = new Map<string, any>();
+    const configByIdMap = new Map<number, any>();
     for (const c of (cfgRows as any[])) {
-      configMap.set((c.category || '').toLowerCase(), {
+      const entry = {
         id: c.id,
         name: c.name,
         item_code: c.item_code,
@@ -293,7 +296,9 @@ export async function createBatch(req: AuthRequest, res: Response): Promise<void
         plastic_cost: Number(c.plastic_cost ?? 0.00),
         lace_cost: Number(c.lace_cost ?? 0.00),
         logistics_cost: Number(c.logistics_cost ?? 0.00),
-      });
+      };
+      if (c.category) configMap.set((c.category || '').toLowerCase(), entry);
+      if (c.id) configByIdMap.set(Number(c.id), entry);
     }
 
     const [sizeRateRows] = await conn.execute(
@@ -368,10 +373,10 @@ export async function createBatch(req: AuthRequest, res: Response): Promise<void
     // Insert batch items
     for (const it of parsedItems) {
       const cat = (it.category || '').toLowerCase();
-      const cfg = configMap.get(cat);
-      const prodId = (it as any).product_id ? Number((it as any).product_id) : (cfg?.id || null);
-      const itemCode = (it as any).item_code || cfg?.item_code || null;
-      const prodName = (it as any).product_name || cfg?.name || null;
+      const cfg = (it.product_id ? configByIdMap.get(Number(it.product_id)) : null) || configMap.get(cat);
+      const prodId = it.product_id ? Number(it.product_id) : (cfg?.id || null);
+      const itemCode = it.item_code || cfg?.item_code || null;
+      const prodName = it.product_name || cfg?.name || null;
       const sizeVal = it.size ? String(it.size).trim() : null;
       const sizeKey = `${cat}__${(sizeVal || '').toLowerCase()}`;
       const sizeRate = sizeRateMap.get(sizeKey);
@@ -709,7 +714,7 @@ export async function getProductConfigs(req: AuthRequest, res: Response): Promis
 export async function updateBatch(req: AuthRequest, res: Response): Promise<void> {
   const { tenantId } = req.user!;
   const { id } = req.params;
-  const { status, cut_rate, stitch_rate, batch_date, notes, category, quantity, items } = req.body;
+  const { status, cut_rate, stitch_rate, batch_date, notes, category, quantity, items, raw_material_id, raw_material_name, raw_quantity_used } = req.body;
   const allowed = ['allocated', 'cutting', 'stitching', 'finished'];
   if (status && !allowed.includes(status)) { res.status(400).json({ message: 'Invalid status' }); return; }
 
@@ -720,8 +725,9 @@ export async function updateBatch(req: AuthRequest, res: Response): Promise<void
     // Fetch product configs for accessories and SKU fallback
     const [configs] = await conn.execute('SELECT * FROM product_config WHERE tenant_id = ?', [tenantId]) as any[];
     const configMap = new Map<string, any>();
+    const configByIdMap = new Map<number, any>();
     for (const c of (configs as any[] || [])) {
-      configMap.set((c.category || '').toLowerCase(), {
+      const entry = {
         id: c.id,
         name: c.name,
         item_code: c.item_code,
@@ -734,7 +740,9 @@ export async function updateBatch(req: AuthRequest, res: Response): Promise<void
         plastic_cost: Number(c.plastic_cost ?? 0.00),
         lace_cost: Number(c.lace_cost ?? 0.00),
         logistics_cost: Number(c.logistics_cost ?? 0.00),
-      });
+      };
+      if (c.category) configMap.set((c.category || '').toLowerCase(), entry);
+      if (c.id) configByIdMap.set(Number(c.id), entry);
     }
 
     const [sizeRateRows] = await conn.execute(
@@ -748,9 +756,12 @@ export async function updateBatch(req: AuthRequest, res: Response): Promise<void
 
     const sets: string[] = [];
     const vals: any[] = [];
-    if (status !== undefined)      { sets.push('status=?');      vals.push(status); }
-    if (batch_date !== undefined)  { sets.push('batch_date=?');  vals.push(batch_date); }
-    if (notes !== undefined)       { sets.push('notes=?');       vals.push(notes || null); }
+    if (status !== undefined)            { sets.push('status=?');            vals.push(status); }
+    if (batch_date !== undefined)        { sets.push('batch_date=?');        vals.push(batch_date); }
+    if (notes !== undefined)             { sets.push('notes=?');             vals.push(notes || null); }
+    if (raw_material_id !== undefined)   { sets.push('raw_material_id=?');   vals.push(raw_material_id ? Number(raw_material_id) : null); }
+    if (raw_material_name !== undefined) { sets.push('raw_material_name=?'); vals.push(raw_material_name ? String(raw_material_name).trim() : null); }
+    if (raw_quantity_used !== undefined) { sets.push('raw_quantity_used=?'); vals.push(Number(raw_quantity_used) || 0); }
 
     // If items are provided, update batch items and calculate total quantity
     if (Array.isArray(items) && items.length > 0) {
@@ -760,7 +771,7 @@ export async function updateBatch(req: AuthRequest, res: Response): Promise<void
       let weightedStitch = 0;
 
       for (const it of validItems) {
-        const cfg = configMap.get((it.category || '').toLowerCase()) || {
+        const cfg = (it.product_id ? configByIdMap.get(Number(it.product_id)) : null) || configMap.get((it.category || '').toLowerCase()) || {
           cut_rate: 5.00,
           stitch_rate: 15.00,
           zip_cost: 0,
@@ -773,12 +784,6 @@ export async function updateBatch(req: AuthRequest, res: Response): Promise<void
 
         const itCut = (it.cut_rate !== undefined && !isNaN(Number(it.cut_rate))) ? Number(it.cut_rate) : cfg.cut_rate;
         const itStitch = (it.stitch_rate !== undefined && !isNaN(Number(it.stitch_rate))) ? Number(it.stitch_rate) : cfg.stitch_rate;
-        const itZip = (it.zip_cost !== undefined && !isNaN(Number(it.zip_cost))) ? Number(it.zip_cost) : cfg.zip_cost;
-        const itThread = (it.thread_cost !== undefined && !isNaN(Number(it.thread_cost))) ? Number(it.thread_cost) : cfg.thread_cost;
-        const itCanvas = (it.canvas_cost !== undefined && !isNaN(Number(it.canvas_cost))) ? Number(it.canvas_cost) : cfg.canvas_cost;
-        const itPlastic = (it.plastic_cost !== undefined && !isNaN(Number(it.plastic_cost))) ? Number(it.plastic_cost) : cfg.plastic_cost;
-        const itLace = (it.lace_cost !== undefined && !isNaN(Number(it.lace_cost))) ? Number(it.lace_cost) : cfg.lace_cost;
-        const itLogistics = (it.logistics_cost !== undefined && !isNaN(Number(it.logistics_cost))) ? Number(it.logistics_cost) : cfg.logistics_cost;
 
         totalQty += Number(it.quantity) || 0;
         weightedCut += itCut * (Number(it.quantity) || 1);
@@ -796,7 +801,12 @@ export async function updateBatch(req: AuthRequest, res: Response): Promise<void
       // Replace batch items
       await conn.execute('DELETE FROM production_batch_items WHERE batch_id=? AND tenant_id=?', [id, tenantId]);
       for (const it of validItems) {
-        const cfg = configMap.get((it.category || '').toLowerCase()) || {
+        const cat = (it.category || '').toLowerCase();
+        const cfg = (it.product_id ? configByIdMap.get(Number(it.product_id)) : null) || configMap.get(cat) || {
+          id: null,
+          name: null,
+          item_code: null,
+          selling_rate: 0,
           cut_rate: 5.00,
           stitch_rate: 15.00,
           zip_cost: 0,
@@ -816,7 +826,6 @@ export async function updateBatch(req: AuthRequest, res: Response): Promise<void
         const itLace = (it.lace_cost !== undefined && !isNaN(Number(it.lace_cost))) ? Number(it.lace_cost) : cfg.lace_cost;
         const itLogistics = (it.logistics_cost !== undefined && !isNaN(Number(it.logistics_cost))) ? Number(it.logistics_cost) : cfg.logistics_cost;
 
-        const cat = (it.category || '').toLowerCase();
         const prodId = (it as any).product_id ? Number((it as any).product_id) : (cfg?.id || null);
         const itemCode = (it as any).item_code || cfg?.item_code || null;
         const prodName = (it as any).product_name || cfg?.name || null;
