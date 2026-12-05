@@ -134,8 +134,7 @@ export default function StockPage() {
   }
   const allRawCats = Array.from(uniqueCatsMap.values());
 
-  const getFinishedBatches = (cat) => {
-    const map = summary?.finishedBatchesByRm;
+  const getBatchesForRm = (map, cat) => {
     if (!map || !cat) return [];
     const targetNorm = normalize(cat);
     const list = [];
@@ -165,8 +164,9 @@ export default function StockPage() {
     const avail    = Math.max(0, rec - used); // Unallocated raw fabric remaining
     const color    = getColor(cat, idx);
     const label    = getLabel(cat);
-    const batches  = getFinishedBatches(cat);
-    return { cat, label, color, rec, alloc, totalFin, sold, used, avail, batches };
+    const activeBatches = getBatchesForRm(summary?.activeBatchesByRm, cat);
+    const batches       = getBatchesForRm(summary?.finishedBatchesByRm, cat);
+    return { cat, label, color, rec, alloc, totalFin, sold, used, avail, activeBatches, batches };
   });
 
   // Transfer unbatched sold rows (totalFin === 0 && sold > 0) to matching finished rows WITHOUT double-counting
@@ -438,7 +438,7 @@ export default function StockPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredRows.map(({ cat, label, color, rec, alloc, totalFin, sold, fin, used, avail, batches }) => (
+                  {filteredRows.map(({ cat, label, color, rec, alloc, totalFin, sold, fin, used, avail, activeBatches, batches }) => (
                     <tr key={cat}>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -450,11 +450,21 @@ export default function StockPage() {
                             </span>
                           )}
                         </div>
-                        {totalFin > 0 && batches && batches.length > 0 && (
+                        {((alloc > 0 && activeBatches?.length > 0) || (totalFin > 0 && batches?.length > 0)) && (
                           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4, paddingLeft: 18 }}>
-                            {batches.slice(-3).reverse().map(b => (
+                            {alloc > 0 && (activeBatches || []).slice(-3).reverse().map(b => (
                               <span
-                                key={b.id || b.batch_number}
+                                key={`act-${b.id || b.batch_number}`}
+                                className="badge b-yellow"
+                                style={{ fontSize: 10, fontFamily: 'monospace' }}
+                                title={`${b.batch_number} (${b.status}): ${b.qty} pcs in production`}
+                              >
+                                ✂️ {b.batch_number} ({b.qty})
+                              </span>
+                            ))}
+                            {totalFin > 0 && (batches || []).slice(-3).reverse().map(b => (
+                              <span
+                                key={`fin-${b.id || b.batch_number}`}
                                 className="badge b-blue"
                                 style={{ fontSize: 10, fontFamily: 'monospace' }}
                                 title={`${b.batch_number}: ${b.qty} pcs finished`}
@@ -462,7 +472,7 @@ export default function StockPage() {
                                 🏁 {b.batch_number} ({b.qty})
                               </span>
                             ))}
-                            {batches.length > 3 && (
+                            {totalFin > 0 && (batches || []).length > 3 && (
                               <span
                                 className="badge b-gray"
                                 style={{ fontSize: 10 }}

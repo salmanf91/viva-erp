@@ -268,8 +268,9 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
       return c;
     };
 
-    // Build producedBreakdown, finishedBatchesByRm, and chronological finished batch pool
+    // Build producedBreakdown, activeBatchesByRm, finishedBatchesByRm, and chronological finished batch pool
     const producedGroupMap = new Map<string, any>();
+    const activeBatchesByRm: Record<string, Array<{ id: number; batch_number: string; batch_date: any; status: string; qty: number }>> = {};
     const finishedBatchesByRm: Record<string, Array<{ id: number; batch_number: string; batch_date: any; qty: number }>> = {};
     const finishedBatchPool: Array<{
       id: number;
@@ -293,11 +294,26 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
     });
 
     for (const pb of chronoBatches) {
-      const isFin = ['finished', 'completed', 'delivered'].includes(cleanStr(pb.status).toLowerCase());
-      if (!isFin) continue;
-
+      const statusLc = cleanStr(pb.status || 'active').toLowerCase();
+      const isFin = ['finished', 'completed', 'delivered'].includes(statusLc);
       const rmName = deriveBatchRawMat(pb);
       const batchNo = cleanStr(pb.batch_number) || `BATCH-${pb.id}`;
+
+      if (!isFin) {
+        const activeQty = Number(pb.raw_quantity_used || 0) > 0
+          ? Number(pb.raw_quantity_used)
+          : Number(pb.quantity || 0);
+        if (!activeBatchesByRm[rmName]) activeBatchesByRm[rmName] = [];
+        activeBatchesByRm[rmName].push({
+          id: Number(pb.id),
+          batch_number: batchNo,
+          batch_date: pb.batch_date || null,
+          status: statusLc || 'allocated',
+          qty: activeQty
+        });
+        continue;
+      }
+
       const batchQty = Number(pb.quantity || 0);
       const bItems = batchItemsByBatchId.get(Number(pb.id)) || [];
       const lineItems = bItems.length > 0 ? bItems : [{
@@ -702,7 +718,7 @@ export async function getStockSummary(req: AuthRequest, res: Response): Promise<
     // 8. Active raw materials master list
     const rawMaterials = rawMaterialsList;
 
-    res.json({ received, allocated, finished, shawlBreakdown, finishedBreakdown, finishedBatchesByRm, sold, soldDetails, rawMaterials });
+    res.json({ received, allocated, finished, shawlBreakdown, finishedBreakdown, activeBatchesByRm, finishedBatchesByRm, sold, soldDetails, rawMaterials });
   } catch (error) {
     console.error('getStockSummary error:', error);
     res.status(500).json({ message: 'Server error', error: error instanceof Error ? error.message : String(error) });
