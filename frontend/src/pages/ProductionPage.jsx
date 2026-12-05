@@ -262,10 +262,117 @@ function CostCard({ cfg, cardQty, totalPcs, rent, electricity, onQtyChange, fabr
   );
 }
 
-function BatchItemRowEditor({ item, idx, configs, onUpdate, onRemove, onResetRates, canRemove }) {
-  const currentCfg = configs.find(c => (c.category || '').toLowerCase() === (item.category || '').toLowerCase()) || {};
+function RawMaterialIssueBox({
+  stockRawMaterials,
+  rawMaterialName,
+  rawQuantityUsed,
+  totalBatchPcs,
+  onChangeName,
+  onChangeQty,
+  isEdit = false,
+}) {
+  const isNightyName = (n = '') => (n || '').toLowerCase().includes('nighty');
+  const availableList = stockRawMaterials.filter(r => r.available > 0 && !isNightyName(r.name));
+  const otherList = stockRawMaterials.filter(r => !(r.available > 0 && !isNightyName(r.name)));
+
+  const matched = stockRawMaterials.find(
+    r => (r.name || '').toLowerCase() === (rawMaterialName || '').toLowerCase()
+  );
+  const qtyToUse = rawQuantityUsed !== '' && rawQuantityUsed !== null && rawQuantityUsed !== undefined
+    ? Number(rawQuantityUsed)
+    : Number(totalBatchPcs || 0);
+  const isOverStock = !isEdit && matched && qtyToUse > matched.available;
+
+  return (
+    <div style={{
+      background: '#f0f9ff',
+      border: '1.5px solid #bae6fd',
+      borderRadius: 10,
+      padding: '12px 16px',
+      marginBottom: 16
+    }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, flexWrap: 'wrap', gap: 6 }}>
+        <div style={{ fontSize: 13, fontWeight: 800, color: '#0369a1', display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span>🧵 1. Semi-Stitched / Raw Material Issued</span>
+        </div>
+        {matched && (
+          <span className={`badge ${matched.available > 0 ? 'b-green' : 'b-gray'}`} style={{ fontSize: 11 }}>
+            {matched.available} pcs unallocated in stock
+          </span>
+        )}
+      </div>
+      <div style={{ fontSize: 11, color: '#0284c7', marginBottom: 10 }}>
+        Select the semi-stitched fabric purchased from vendor to stitch in this batch.
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.6fr) minmax(0, 1fr)', gap: 12 }}>
+        <div>
+          <label style={{ fontSize: 11, fontWeight: 700, color: '#0369a1', display: 'block', marginBottom: 3 }}>
+            Raw Material / Fabric Consumed *
+          </label>
+          <select
+            value={rawMaterialName || ''}
+            onChange={e => onChangeName(e.target.value)}
+            style={{ width: '100%', fontWeight: 700, padding: '7px 9px', borderRadius: 6, background: '#fff', border: '1px solid #7dd3fc' }}
+          >
+            {!rawMaterialName && <option value="">— Select Raw Material —</option>}
+            {rawMaterialName && !matched && (
+              <option value={rawMaterialName}>{rawMaterialName}</option>
+            )}
+            {availableList.length > 0 && (
+              <optgroup label="✅ Available in Stock">
+                {availableList.map(rm => (
+                  <option key={`av-${rm.id || rm.name}`} value={rm.name}>
+                    {rm.name} ({rm.available} pcs available)
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {otherList.length > 0 && (
+              <optgroup label="Out of Stock / Other">
+                {otherList.map(rm => (
+                  <option key={`ot-${rm.id || rm.name}`} value={rm.name}>
+                    {rm.name} ({rm.available} pcs available)
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+        </div>
+
+        <div>
+          <label style={{ fontSize: 11, fontWeight: 700, color: '#0369a1', display: 'block', marginBottom: 3 }}>
+            Fabric Quantity Issued (pcs)
+          </label>
+          <input
+            type="number"
+            placeholder={`${totalBatchPcs || 0}`}
+            value={rawQuantityUsed ?? ''}
+            onChange={e => onChangeQty(e.target.value)}
+            style={{ width: '100%', fontWeight: 700, padding: '7px 9px', borderRadius: 6, background: '#fff', border: '1px solid #7dd3fc' }}
+          />
+        </div>
+      </div>
+
+      {isOverStock && (
+        <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 6, padding: '6px 10px', marginTop: 8, fontSize: 11, color: '#b91c1c', fontWeight: 600 }}>
+          ⚠️ Notice: Fabric issued ({qtyToUse} pcs) exceeds current available stock ({matched.available} pcs) of {matched.name}.
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BatchItemRowEditor({ item, idx, configs, onUpdate, onRemove, onResetRates, canRemove, hideSellingPriceOnRow = false }) {
+  const currentCfg = configs.find(c =>
+    (item.product_id && Number(c.id) === Number(item.product_id)) ||
+    (c.category || '').toLowerCase() === (item.category || '').toLowerCase()
+  ) || {};
   const configuredSizes = (currentCfg?.size_rates || []).map(s => s.size_label).filter(Boolean);
   const sizeOptions = configuredSizes.length > 0 ? configuredSizes : ['Free Size', 'S', 'M', 'L', 'XL', 'XXL', '38', '40', '42', '44'];
+
+  const activeConfigs = configs.filter(c => !(c.category || '').toLowerCase().includes('nighty'));
+  const legacyConfigs = configs.filter(c => (c.category || '').toLowerCase().includes('nighty'));
 
   const cut = Number(item.cut_rate ?? currentCfg.cut_rate ?? 5.00);
   const stitch = Number(item.stitch_rate ?? currentCfg.stitch_rate ?? 15.00);
@@ -278,6 +385,7 @@ function BatchItemRowEditor({ item, idx, configs, onUpdate, onRemove, onResetRat
 
   const labourTotal = cut + stitch;
   const accTotal = zip + thread + canvas + plastic + lace + logistics;
+  const selectedVal = currentCfg.id ? String(currentCfg.id) : (item.category || '');
 
   return (
     <div style={{
@@ -292,9 +400,9 @@ function BatchItemRowEditor({ item, idx, configs, onUpdate, onRemove, onResetRat
       {/* Item Card Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px dashed #e2e8f0', paddingBottom: 6 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent)' }}>Item #{idx + 1}</span>
-          {currentCfg.item_code && (
-            <span className="badge b-blue" style={{ fontSize: 10, fontFamily: 'monospace' }}>SKU: {currentCfg.item_code}</span>
+          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent)' }}>Line #{idx + 1}</span>
+          {(item.item_code || currentCfg.item_code) && (
+            <span className="badge b-blue" style={{ fontSize: 10, fontFamily: 'monospace' }}>SKU: {item.item_code || currentCfg.item_code}</span>
           )}
         </div>
         {canRemove && (
@@ -330,28 +438,44 @@ function BatchItemRowEditor({ item, idx, configs, onUpdate, onRemove, onResetRat
         alignItems: 'center'
       }}>
         <div>
-          <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>Product (Name &amp; Code)</label>
+          <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
+            {hideSellingPriceOnRow ? 'Stitching Style / Rate Card' : 'Finished Product (Catalog)'}
+          </label>
           <select
-            value={item.category}
+            value={selectedVal}
             onChange={e => {
-              const newCat = e.target.value;
-              const newCfg = configs.find(c => (c.category || '').toLowerCase() === newCat.toLowerCase());
+              const val = e.target.value;
+              const newCfg = configs.find(c => String(c.id) === val || (c.category || '').toLowerCase() === val.toLowerCase());
+              const newCat = newCfg?.category || val;
               onUpdate('category', newCat);
               if (newCfg) {
-                if (newCfg.id) onUpdate('product_id', newCfg.id);
-                if (newCfg.item_code) onUpdate('item_code', newCfg.item_code);
-                if (newCfg.name || newCfg.display_name) onUpdate('product_name', newCfg.name || newCfg.display_name);
+                onUpdate('product_id', newCfg.id || null);
+                onUpdate('item_code', newCfg.item_code || '');
+                onUpdate('product_name', newCfg.name || newCfg.display_name || '');
                 const matchingSizeRate = item.size ? (newCfg.size_rates || []).find(sr => (sr.size_label || '').toLowerCase() === (item.size || '').toLowerCase())?.selling_rate : null;
                 onUpdate('selling_rate', matchingSizeRate !== undefined && matchingSizeRate !== null ? matchingSizeRate : (newCfg.selling_rate || ''));
               }
             }}
             style={{ width: '100%', fontWeight: 600 }}
           >
-            {configs.map(c => (
-              <option key={c.category} value={c.category}>
-                {c.item_code ? `[${c.item_code}] ` : ''}{c.display_name || c.name || getProductLabel(c.category, configs)}
-              </option>
-            ))}
+            {activeConfigs.length > 0 && (
+              <optgroup label="👗 Salwar Suits & Active Styles">
+                {activeConfigs.map(c => (
+                  <option key={c.id ? `cfg-${c.id}` : c.category} value={c.id ? String(c.id) : c.category}>
+                    {c.item_code ? `[${c.item_code}] ` : ''}{c.display_name || c.name || getProductLabel(c.category, configs)}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {legacyConfigs.length > 0 && (
+              <optgroup label="Other / Legacy Categories">
+                {legacyConfigs.map(c => (
+                  <option key={c.id ? `leg-${c.id}` : c.category} value={c.id ? String(c.id) : c.category}>
+                    {c.item_code ? `[${c.item_code}] ` : ''}{c.display_name || c.name || getProductLabel(c.category, configs)}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
         </div>
 
@@ -384,17 +508,19 @@ function BatchItemRowEditor({ item, idx, configs, onUpdate, onRemove, onResetRat
           />
         </div>
 
-        <div>
-          <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>Selling Price (₹)</label>
-          <input
-            type="number"
-            step="0.01"
-            placeholder={String(currentCfg.selling_rate || '0.00')}
-            value={item.selling_rate !== undefined ? item.selling_rate : (currentCfg.selling_rate || '')}
-            onChange={e => onUpdate('selling_rate', e.target.value)}
-            style={{ width: '100%', fontWeight: 700, color: '#059669' }}
-          />
-        </div>
+        {!hideSellingPriceOnRow && (
+          <div>
+            <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>Selling Price (₹)</label>
+            <input
+              type="number"
+              step="0.01"
+              placeholder={String(currentCfg.selling_rate || '0.00')}
+              value={item.selling_rate !== undefined ? item.selling_rate : (currentCfg.selling_rate || '')}
+              onChange={e => onUpdate('selling_rate', e.target.value)}
+              style={{ width: '100%', fontWeight: 700, color: '#059669' }}
+            />
+          </div>
+        )}
 
         <div>
           <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>Cut Rate (₹)</label>
@@ -530,6 +656,19 @@ function BatchItemRowEditor({ item, idx, configs, onUpdate, onRemove, onResetRat
             gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
             gap: 8
           }}>
+            {hideSellingPriceOnRow && (
+              <div>
+                <label style={{ fontSize: 10, fontWeight: 700, color: '#059669', display: 'block', marginBottom: 2 }}>💰 Expected Sell (₹)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  placeholder={String(currentCfg.selling_rate || '0.00')}
+                  value={item.selling_rate !== undefined ? item.selling_rate : (currentCfg.selling_rate || '')}
+                  onChange={e => onUpdate('selling_rate', e.target.value)}
+                  style={{ width: '100%', fontSize: 12, padding: '4px 6px', fontWeight: 700, color: '#059669' }}
+                />
+              </div>
+            )}
             <div>
               <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--accent)', display: 'block', marginBottom: 2 }}>✂️ Cut Rate (₹)</label>
               <input type="number" step="0.01" value={item.cut_rate} onChange={e => onUpdate('cut_rate', e.target.value)} style={{ width: '100%', fontSize: 12, padding: '4px 6px' }} />
@@ -633,9 +772,13 @@ export default function ProductionPage() {
     const cat = category || pickDefaultProductCat(cfgs);
     const cfg = cfgs.find(c => (c.category || '').toLowerCase() === (cat || '').toLowerCase()) || {};
     return {
+      product_id: cfg.id || null,
+      item_code: cfg.item_code || '',
+      product_name: cfg.name || cfg.display_name || '',
       category: cat,
       size: '',
       quantity: '',
+      selling_rate: cfg.selling_rate ?? '',
       cut_rate: cfg.cut_rate ?? 5.00,
       stitch_rate: cfg.stitch_rate ?? 15.00,
       zip_cost: cfg.zip_cost ?? 0.00,
@@ -949,6 +1092,10 @@ export default function ProductionPage() {
       raw_quantity_used: form.raw_quantity_used !== '' ? parseFloat(form.raw_quantity_used) : totalPcs,
       notes: form.notes,
       items: validItems.map(it => ({
+        product_id: it.product_id || null,
+        item_code: it.item_code || null,
+        product_name: it.product_name || null,
+        selling_rate: it.selling_rate !== '' && it.selling_rate !== undefined ? parseFloat(it.selling_rate) : undefined,
         category: it.category,
         size: it.size ? it.size.trim() : null,
         quantity: parseFloat(it.quantity) || 0,
@@ -1194,11 +1341,18 @@ export default function ProductionPage() {
   const openEditBatchModal = (b) => {
     const batchItems = Array.isArray(b.items) && b.items.length > 0
       ? b.items.map(it => {
-          const cfg = configs.find(c => (c.category || '').toLowerCase() === (it.category || '').toLowerCase()) || {};
+          const cfg = configs.find(c =>
+            (it.product_id && Number(c.id) === Number(it.product_id)) ||
+            (c.category || '').toLowerCase() === (it.category || '').toLowerCase()
+          ) || {};
           return {
+            product_id: it.product_id || cfg.id || null,
+            item_code: it.item_code || cfg.item_code || '',
+            product_name: it.product_name || cfg.name || cfg.display_name || '',
             category: it.category,
             size: it.size || '',
             quantity: it.quantity,
+            selling_rate: it.selling_rate !== undefined && it.selling_rate !== null ? it.selling_rate : (cfg.selling_rate ?? ''),
             cut_rate: it.cut_rate !== undefined && it.cut_rate !== null ? it.cut_rate : (b.cut_rate ?? cfg.cut_rate ?? 5.00),
             stitch_rate: it.stitch_rate !== undefined && it.stitch_rate !== null ? it.stitch_rate : (b.stitch_rate ?? cfg.stitch_rate ?? 15.00),
             zip_cost: cfg.zip_cost ?? it.zip_cost ?? 0,
@@ -1219,6 +1373,8 @@ export default function ProductionPage() {
       batch_number: b.batch_number,
       status: b.status,
       batch_date: b.batch_date ? b.batch_date.slice(0, 10) : new Date().toISOString().slice(0, 10),
+      raw_material_name: b.raw_material_name || '',
+      raw_quantity_used: b.raw_quantity_used !== undefined && b.raw_quantity_used !== null ? String(b.raw_quantity_used) : String(b.quantity || ''),
       notes: b.notes || '',
       items: batchItems,
     });
@@ -1227,7 +1383,7 @@ export default function ProductionPage() {
   const handleAddEditBatchItem = () => {
     setEditBatch(prev => ({
       ...prev,
-      items: [...prev.items, defaultItemRow(configs[0]?.category, configs)]
+      items: [...prev.items, defaultItemRow(pickDefaultProductCat(configs), configs)]
     }));
   };
 
@@ -1260,11 +1416,18 @@ export default function ProductionPage() {
 
   const saveBatchEdit = async () => {
     const validItems = editBatch.items.filter(it => parseFloat(it.quantity) > 0 || it.category);
+    const totalPcs = validItems.reduce((s, it) => s + (parseFloat(it.quantity) || 0), 0);
     await api.put(`/production/${editBatch.id}`, {
       status: editBatch.status,
       batch_date: editBatch.batch_date,
+      raw_material_name: editBatch.raw_material_name || null,
+      raw_quantity_used: editBatch.raw_quantity_used !== '' ? parseFloat(editBatch.raw_quantity_used) : totalPcs,
       notes: editBatch.notes,
       items: validItems.map(it => ({
+        product_id: it.product_id || null,
+        item_code: it.item_code || null,
+        product_name: it.product_name || null,
+        selling_rate: it.selling_rate !== '' && it.selling_rate !== undefined ? parseFloat(it.selling_rate) : undefined,
         category: it.category,
         size: it.size ? it.size.trim() : null,
         quantity: parseFloat(it.quantity) || 0,
@@ -1904,84 +2067,29 @@ export default function ProductionPage() {
               </div>
             </div>
 
-            {/* Step 1: Issue Raw Fabric from Stock */}
-            {(() => {
-              const selectedRawStock = stockRawMaterials.find(r => (r.name || '').toLowerCase() === (form.raw_material_name || '').toLowerCase()) || stockRawMaterials[0];
-              const qtyToUse = form.raw_quantity_used !== '' ? Number(form.raw_quantity_used) : formCostPreview.totalQty;
-              const isOverStock = selectedRawStock && qtyToUse > selectedRawStock.available;
+            {/* Step 1: Issue Semi-Stitched / Raw Fabric from Stock */}
+            <RawMaterialIssueBox
+              stockRawMaterials={stockRawMaterials}
+              rawMaterialName={form.raw_material_name}
+              rawQuantityUsed={form.raw_quantity_used}
+              totalBatchPcs={formCostPreview.totalQty}
+              onChangeName={val => setForm(f => ({ ...f, raw_material_name: val }))}
+              onChangeQty={val => setForm(f => ({ ...f, raw_quantity_used: val }))}
+              isEdit={false}
+            />
 
-              return (
-                <div style={{
-                  background: '#f0f9ff',
-                  border: '1.5px solid #bae6fd',
-                  borderRadius: 10,
-                  padding: '12px 16px',
-                  marginBottom: 16
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                    <div style={{ fontSize: 13, fontWeight: 800, color: '#0369a1', display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span>🧵 1. Issue Raw Fabric from Stock</span>
-                    </div>
-                    {selectedRawStock && (
-                      <span className={`badge ${selectedRawStock.available > 0 ? 'b-green' : 'b-red'}`} style={{ fontSize: 11 }}>
-                        {selectedRawStock.available} pcs available in stock
-                      </span>
-                    )}
-                  </div>
-                  <div style={{ fontSize: 11, color: '#0284c7', marginBottom: 10 }}>
-                    Select raw fabric to consume from inventory. Stock will automatically be deducted and allocated to this batch.
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.6fr) minmax(0, 1fr)', gap: 12 }}>
-                    <div>
-                      <label style={{ fontSize: 11, fontWeight: 700, color: '#0369a1', display: 'block', marginBottom: 3 }}>
-                        Raw Material / Fabric Consumed *
-                      </label>
-                      <select
-                        value={form.raw_material_name}
-                        onChange={e => setForm(f => ({ ...f, raw_material_name: e.target.value }))}
-                        style={{ width: '100%', fontWeight: 700, padding: '7px 9px', borderRadius: 6, background: '#fff', border: '1px solid #7dd3fc' }}
-                      >
-                        {stockRawMaterials.map(rm => (
-                          <option key={rm.id || rm.name} value={rm.name}>
-                            {rm.name} ({rm.available} pcs available)
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label style={{ fontSize: 11, fontWeight: 700, color: '#0369a1', display: 'block', marginBottom: 3 }}>
-                        Fabric Quantity Issued (pcs)
-                      </label>
-                      <input
-                        type="number"
-                        placeholder={`${formCostPreview.totalQty || 0}`}
-                        value={form.raw_quantity_used}
-                        onChange={e => setForm(f => ({ ...f, raw_quantity_used: e.target.value }))}
-                        style={{ width: '100%', fontWeight: 700, padding: '7px 9px', borderRadius: 6, background: '#fff', border: '1px solid #7dd3fc' }}
-                      />
-                    </div>
-                  </div>
-
-                  {isOverStock && (
-                    <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 6, padding: '6px 10px', marginTop: 8, fontSize: 11, color: '#b91c1c', fontWeight: 600 }}>
-                      ⚠️ Notice: Fabric issued ({qtyToUse} pcs) exceeds current available stock ({selectedRawStock.available} pcs) of {selectedRawStock.name}.
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
-
-            {/* Step 2: Target Finished Products & Sizes */}
+            {/* Step 2: Stitching Quantities & Labour Rates */}
             <div style={{ marginBottom: 16 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, flexWrap: 'wrap', gap: 6 }}>
                 <label style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', color: 'var(--muted)', letterSpacing: '.5px' }}>
-                  👗 2. Target Finished Products to Manufacture
+                  ✂️ 2. Stitching Quantities &amp; Labour Rates
                 </label>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={handleAddItemRow} style={{ color: 'var(--accent)', fontWeight: 700 }}>
-                  + Add Item / Size Line
+                  + Add Size / Line
                 </button>
+              </div>
+              <div style={{ fontSize: 11, color: '#475569', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 6, padding: '6px 10px', marginBottom: 10 }}>
+                Stitching <b>{form.raw_material_name || 'selected raw fabric'}</b> using the labour rate card below. You will confirm the exact finished garment name, sizes &amp; selling price when clicking <b>✓ Mark Finished</b>.
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -1991,6 +2099,7 @@ export default function ProductionPage() {
                     item={it}
                     idx={idx}
                     configs={configs}
+                    hideSellingPriceOnRow={true}
                     onUpdate={(field, val) => handleUpdateItemRow(idx, field, val)}
                     onRemove={() => handleRemoveItemRow(idx)}
                     onResetRates={() => handleResetItemRatesToDefault(idx, false)}
@@ -2068,14 +2177,27 @@ export default function ProductionPage() {
               </div>
             </div>
 
+            {/* Raw Material Issued */}
+            <RawMaterialIssueBox
+              stockRawMaterials={stockRawMaterials}
+              rawMaterialName={editBatch.raw_material_name}
+              rawQuantityUsed={editBatch.raw_quantity_used}
+              totalBatchPcs={editCostPreview?.totalQty || 0}
+              onChangeName={val => setEditBatch(b => ({ ...b, raw_material_name: val }))}
+              onChangeQty={val => setEditBatch(b => ({ ...b, raw_quantity_used: val }))}
+              isEdit={true}
+            />
+
             {/* Batch Items List */}
             <div style={{ marginBottom: 16 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 6 }}>
                 <label style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', color: 'var(--muted)', letterSpacing: '.5px' }}>
-                  📦 Batch Items (Categories, Sizes &amp; Custom Rates)
+                  {editBatch.status === 'finished'
+                    ? '🏁 2. Finished Garments, Sizes & Selling Prices'
+                    : '✂️ 2. Stitching Quantities & Labour Rates'}
                 </label>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={handleAddEditBatchItem} style={{ color: 'var(--accent)', fontWeight: 700 }}>
-                  + Add Item / Size Line
+                  + Add Size / Line
                 </button>
               </div>
 
@@ -2086,6 +2208,7 @@ export default function ProductionPage() {
                     item={it}
                     idx={idx}
                     configs={configs}
+                    hideSellingPriceOnRow={editBatch.status !== 'finished'}
                     onUpdate={(field, val) => handleUpdateEditBatchItem(idx, field, val)}
                     onRemove={() => handleRemoveEditBatchItem(idx)}
                     onResetRates={() => handleResetItemRatesToDefault(idx, true)}
